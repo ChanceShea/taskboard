@@ -456,11 +456,162 @@ func TestMigrateV1ToV2PreservesData(t *testing.T) {
 		t.Fatalf("old task missing after migration: %+v err=%v", task, err)
 	}
 	version := ""
-	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&version); err != nil || version != "2" {
+	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&version); err != nil || version != "3" {
 		t.Fatalf("schema version after migration = %q err=%v", version, err)
 	}
 	settings, _ := s.GetSettings()
 	if settings.Theme != "paper" || settings.SoundEnabled || settings.OnboardingDone {
 		t.Fatalf("migrated settings = %+v", settings)
+	}
+}
+
+func TestPlanningFieldsAndTrash(t *testing.T) {
+	s, now := newTestStore(t)
+	p := mustProject(t, s, "计划项目")
+	task := mustTask(t, s, p, "带期限的任务")
+	due := now.Add(48 * time.Hour).UnixMilli()
+	remind := due - 3600000
+	priority, recurrence := "high", "weekly"
+	updated, err := s.UpdateTask(task.ID, model.TaskPatch{DueAt: &due, RemindAt: &remind, Priority: &priority, Recurrence: &recurrence})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.DueAt != due || updated.RemindAt != remind || updated.Priority != "high" || updated.Recurrence != "weekly" {
+		t.Fatalf("planning fields not saved: %+v", updated)
+	}
+	bad := "urgent"
+	if _, err := s.UpdateTask(task.ID, model.TaskPatch{Priority: &bad}); err == nil {
+		t.Fatal("invalid priority should be rejected")
+	}
+	if _, err := s.AddSubtask(task.ID, "子步骤"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ := s.ListTasks(p.ID)
+	if len(tasks) != 0 {
+		t.Fatalf("soft deleted task visible: %+v", tasks)
+	}
+	projects, _ := s.ListProjects()
+	if projects[0].Counts.Todo != 0 {
+		t.Fatalf("deleted task counted: %+v", projects[0].Counts)
+	}
+	trash, err := s.ListTrash()
+	if err != nil || len(trash) != 1 || trash[0].ID != task.ID || len(trash[0].Subtasks) != 1 {
+		t.Fatalf("trash = %+v err=%v", trash, err)
+	}
+	if err := s.RestoreTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ = s.ListTasks(p.ID)
+	if len(tasks) != 1 || tasks[0].Title != task.Title {
+		t.Fatalf("task not restored: %+v", tasks)
+	}
+	if err := s.DeleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTaskPermanently(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	trash, _ = s.ListTrash()
+	if len(trash) != 0 {
+		t.Fatalf("permanently deleted task still in trash: %+v", trash)
+	}
+	if _, err := s.GetTask(task.ID); err == nil {
+		t.Fatal("permanently deleted task should not be readable")
+	}
+}
+
+func TestRecurringTaskGenerationAndUndo(t *testing.T) {
+	s, now := newTestStore(t)
+	p := mustProject(t, s, "周期项目")
+	task := mustTask(t, s, p, "每周复盘")
+	due := now.Add(24 * time.Hour).UnixMilli()
+	remind := due - 3600000
+	priority, recurrence := "medium", "weekly"
+	task, err := s.UpdateTask(task.ID, model.TaskPatch{DueAt: &due, RemindAt: &remind, Priority: &priority, Recurrence: &recurrence})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddSubtask(task.ID, "看板子步骤"); err != nil {
+		t.Fatal(err)
+	}
+	change, err := s.SetStatus(task.ID, model.StatusDone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change.NextTaskID == 0 || change.NextDueAt != due+7*86400000 {
+		t.Fatalf("next recurrence info = %+v", change)
+	}
+	tasks, _ := s.ListTasks(p.ID)
+	if len(tasks) != 2 {
+		t.Fatalf("expected completed + next occurrence, got %d", len(tasks))
+	}
+	var next model.Task
+	for _, item := range tasks {
+		if item.ID == change.NextTaskID {
+			next = item
+		}
+	}
+	if next.Status != model.StatusTodo || next.Title != "每周复盘" || next.DueAt != due+7*86400000 || next.RemindAt != remind+7*86400000 ||
+		next.Priority != "medium" || next.Recurrence != "weekly" || next.RecurrenceParentID != task.ID || len(next.Subtasks) != 1 || next.Subtasks[0].Done {
+		t.Fatalf("unexpected next occurrence: %+v", next)
+	}
+	if _, err := s.UndoStatus(change.UndoToken); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ = s.ListTasks(p.ID)
+	if len(tasks) != 1 || tasks[0].Status != model.StatusTodo {
+		t.Fatalf("undo should remove generated occurrence: %+v", tasks)
+	}
+	// Dragging to done also generates the next occurrence and has no undo.
+	if err := s.MoveTask(task.ID, model.StatusDone, 0); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ = s.ListTasks(p.ID)
+	if len(tasks) != 2 {
+		t.Fatalf("drag completion should generate next occurrence: %d", len(tasks))
+	}
+}
+
+func TestFocusSessionsAndStats(t *testing.T) {
+	s, now := newTestStore(t)
+	p := mustProject(t, s, "专注项目")
+	task := mustTask(t, s, p, "写方案")
+	session, err := s.StartFocus(task.ID, 1500)
+	if err != nil || session.EndedAt != 0 || session.TaskTitle != "写方案" || session.ProjectName != "专注项目" {
+		t.Fatalf("start focus = %+v err=%v", session, err)
+	}
+	if _, err := s.StartFocus(task.ID, 1500); err == nil {
+		t.Fatal("second active focus should be rejected")
+	}
+	active, _ := s.GetActiveFocus()
+	if active == nil || active.ID != session.ID {
+		t.Fatalf("active focus = %+v", active)
+	}
+	*now = now.Add(10 * time.Minute)
+	finished, err := s.FinishFocus(session.ID, 600, false)
+	if err != nil || finished.EndedAt == 0 || finished.DurationSeconds != 600 || finished.Completed {
+		t.Fatalf("finished = %+v err=%v", finished, err)
+	}
+	if active, _ := s.GetActiveFocus(); active != nil {
+		t.Fatalf("focus should be closed: %+v", active)
+	}
+	stats, _ := s.GetFocusStats()
+	if stats.TodaySeconds != 600 || stats.WeekSeconds != 600 || stats.TodayCount != 1 {
+		t.Fatalf("focus stats = %+v", stats)
+	}
+}
+
+func TestNextOccurrenceRules(t *testing.T) {
+	friday := time.Date(2026, 12, 18, 9, 30, 0, 0, time.Local)
+	if got := nextOccurrence(friday, "weekdays"); got.Weekday() != time.Monday || got.Hour() != 9 || got.Minute() != 30 {
+		t.Fatalf("weekdays from Friday = %v", got)
+	}
+	jan31 := time.Date(2027, 1, 31, 8, 0, 0, 0, time.Local)
+	feb := nextOccurrence(jan31, "monthly")
+	if feb.Month() != time.February || feb.Day() != 28 {
+		t.Fatalf("monthly clamp = %v", feb)
 	}
 }
