@@ -17,7 +17,8 @@ import {
   unregisterFlush,
   updateSubtask,
 } from '@/stores/board'
-import { confirmAction, invalidateUndo } from '@/stores/ui'
+import { confirmAction, invalidateUndo, toast } from '@/stores/ui'
+import { finishFocus, focusRemaining, focusState, formatClock, startFocus } from '@/stores/focus'
 
 const props = defineProps<{ task: Task }>()
 
@@ -49,6 +50,57 @@ const projectGroups = computed(() => {
   for (const t of board.tasks) if (t.projectId === props.task.projectId && t.group) set.add(t.group)
   return [...set]
 })
+
+const reminderMode = computed(() => {
+  const t = props.task
+  if (!t.remindAt || !t.dueAt) return 'none'
+  const minutes = Math.round((t.dueAt - t.remindAt) / 60000)
+  return ['0', '10', '60', '1440'].includes(String(minutes)) ? String(minutes) : 'custom'
+})
+const focusingThis = computed(() => focusState.active?.taskId === props.task.id)
+
+function toLocalInput(ts: number): string {
+  if (!ts) return ''
+  const d = new Date(ts)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+async function changeDue(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (!value) {
+    await savePatch({ dueAt: 0, remindAt: 0 })
+    return
+  }
+  const ts = new Date(value).getTime()
+  if (!Number.isFinite(ts)) return
+  const old = props.task
+  const lead = old.dueAt > 0 && old.remindAt > 0 ? old.dueAt - old.remindAt : 0
+  await savePatch({ dueAt: ts, remindAt: lead > 0 ? Math.max(0, ts - lead) : old.remindAt })
+}
+
+async function changeReminder(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const mode = select.value
+  if (!props.task.dueAt) {
+    select.value = reminderMode.value
+    toast('请先设置截止时间，再选择提醒')
+    return
+  }
+  if (mode === 'none') await savePatch({ remindAt: 0 })
+  else await savePatch({ remindAt: props.task.dueAt - Number(mode) * 60000 })
+}
+
+async function changeChoice(field: 'priority' | 'recurrence', event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  await savePatch({ [field]: value } as TaskPatch)
+}
+
+async function beginFocus(minutes: number) {
+  if (focusingThis.value) return
+  if (!(await flushPending())) return
+  await startFocus(props.task, minutes)
+}
 
 function clearSaveTimers() {
   if (debounceTimer) clearTimeout(debounceTimer)
@@ -299,6 +351,59 @@ defineExpose({ flushPending })
         <datalist id="drawer-groups">
           <option v-for="g in projectGroups" :key="g" :value="g"></option>
         </datalist>
+      </div>
+      <div class="dr-sec plan-sec">
+        <div class="dr-label">计划 <span class="muted" style="font-weight: 400">优先级、期限与节奏</span></div>
+        <div class="plan-grid">
+          <div class="dr-row">
+            <label>优先级</label>
+            <select :value="task.priority || 'none'" aria-label="优先级" @change="changeChoice('priority', $event)">
+              <option value="none">无</option>
+              <option value="high">高</option>
+              <option value="medium">中</option>
+              <option value="low">低</option>
+            </select>
+          </div>
+          <div class="dr-row">
+            <label>截止时间</label>
+            <input type="datetime-local" :value="toLocalInput(task.dueAt)" aria-label="截止时间" @change="changeDue" />
+            <button v-if="task.dueAt" class="plan-clear link-btn" title="清除截止时间和提醒" @click="savePatch({ dueAt: 0, remindAt: 0 })">清除</button>
+          </div>
+          <div class="dr-row">
+            <label>到期提醒</label>
+            <select :value="reminderMode" aria-label="到期提醒" @change="changeReminder">
+              <option value="none">不提醒</option>
+              <option value="0">到期时提醒</option>
+              <option value="10">提前 10 分钟</option>
+              <option value="60">提前 1 小时</option>
+              <option value="1440">提前 1 天</option>
+              <option v-if="reminderMode === 'custom'" value="custom">已延后提醒</option>
+            </select>
+          </div>
+          <div class="dr-row">
+            <label>重复</label>
+            <select :value="task.recurrence || ''" aria-label="重复规则" @change="changeChoice('recurrence', $event)">
+              <option value="">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekdays">每个工作日</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+            </select>
+          </div>
+        </div>
+        <div class="focus-row">
+          <template v-if="focusingThis">
+            <span class="focus-running">● 正在专注 <b>{{ formatClock(focusRemaining) }}</b></span>
+            <button class="btn sm" @click="finishFocus(false)">结束专注</button>
+          </template>
+          <template v-else>
+            <span class="focus-label">专注一会儿</span>
+            <button class="btn sm" :disabled="!!focusState.active || task.status === 'done'" @click="beginFocus(25)">25 分钟</button>
+            <button class="btn sm" :disabled="!!focusState.active || task.status === 'done'" @click="beginFocus(45)">45 分钟</button>
+            <button class="btn sm" :disabled="!!focusState.active || task.status === 'done'" @click="beginFocus(60)">60 分钟</button>
+          </template>
+        </div>
+        <div v-if="task.recurrence" class="plan-hint">完成这张卡片时会自动生成下一次待办，子步骤清空为未完成。</div>
       </div>
       <div class="dr-sec">
         <div class="dr-label">说明</div>

@@ -21,6 +21,7 @@ export const board = reactive({
   tasks: [] as Task[],
   currentProjectId: 0,
   view: 'board' as 'board' | 'list',
+  dueFilter: 'all' as 'all' | 'today' | 'overdue' | 'upcoming',
   search: '',
   group: '',
   openTaskId: null as number | null,
@@ -71,9 +72,24 @@ export const scopedTasks = computed<Task[]>(() => {
   return board.tasks.filter((t) => t.projectId === board.currentProjectId)
 })
 
+export const dueFilteredTasks = computed<Task[]>(() => {
+  const now = Date.now()
+  const todayStart = new Date(now)
+  todayStart.setHours(0, 0, 0, 0)
+  const todayEnd = new Date(todayStart)
+  todayEnd.setDate(todayEnd.getDate() + 1)
+  return scopedTasks.value.filter((t) => {
+    if (board.dueFilter === 'all') return true
+    if (!t.dueAt || t.status === 'done') return false
+    if (board.dueFilter === 'today') return t.dueAt < todayEnd.getTime()
+    if (board.dueFilter === 'overdue') return t.dueAt < now
+    return t.dueAt >= now && t.dueAt <= now + 7 * 86400000
+  })
+})
+
 export const scopeCounts = computed(() => {
   const counts: Record<string, number> = { todo: 0, doing: 0, done: 0 }
-  for (const t of scopedTasks.value) counts[t.status]++
+  for (const t of dueFilteredTasks.value) counts[t.status]++
   return counts
 })
 
@@ -179,7 +195,7 @@ export async function clearTodayFocus(): Promise<void> {
 
 export const filteredTasks = computed<Task[]>(() => {
   const q = board.search.trim().toLowerCase()
-  return scopedTasks.value.filter((t) => {
+  return dueFilteredTasks.value.filter((t) => {
     if (board.group && t.group !== board.group) return false
     if (!q) return true
     return t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) || t.subtasks.some((s) => s.title.toLowerCase().includes(q))
@@ -188,7 +204,7 @@ export const filteredTasks = computed<Task[]>(() => {
 
 export const availableGroups = computed<string[]>(() => {
   const seen = new Set<string>()
-  for (const t of scopedTasks.value) if (t.group) seen.add(t.group)
+  for (const t of dueFilteredTasks.value) if (t.group) seen.add(t.group)
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-CN'))
 })
 
@@ -230,10 +246,11 @@ export function projectColor(id: number): string {
 }
 
 export async function selectProject(id: number) {
-  if (id !== board.currentProjectId) {
+  if (id !== board.currentProjectId || board.dueFilter !== 'all') {
     if (board.openTaskId != null && !(await flushPending())) return
     const before = captureBoardMotion()
     board.currentProjectId = id
+    board.dueFilter = 'all'
     board.group = ''
     board.search = ''
     if (board.openTaskId != null) board.openTaskId = null
@@ -254,7 +271,27 @@ export function requestAddTask() {
   }
   board.view = 'board'
   board.search = ''
+  board.dueFilter = 'all'
   board.addTaskTick++
+}
+
+export async function selectTodayView() {
+  if (board.openTaskId != null && !(await flushPending())) return
+  const before = captureBoardMotion()
+  board.currentProjectId = 0
+  board.dueFilter = 'today'
+  board.group = ''
+  board.search = ''
+  board.openTaskId = null
+  await playBoardTransition(before, { mode: 'project' })
+}
+
+export function localDayBounds(ts: number): { start: number; end: number } {
+  const start = new Date(ts)
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 1)
+  return { start: start.getTime(), end: end.getTime() }
 }
 
 export async function closeTask() {

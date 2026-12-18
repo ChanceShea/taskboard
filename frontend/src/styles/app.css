@@ -1290,3 +1290,473 @@ html[data-theme="night"] .hit-chip {
   background: #F8F9F6;
   color: #1D2733;
 }
+
+/* ============ 规划：优先级、截止时间、今天要做 ============ */
+.today-sun {
+  width: 14px;
+  text-align: center;
+  color: #C58B13;
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+  display: inline-block;
+}
+
+.toolbar-sun {
+  margin-right: 6px;
+  font-size: 18px;
+}
+
+.due-filter {
+  max-width: 118px;
+}
+
+.priority-flag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.priority-flag.high {
+  color: #A73622;
+  background: #FBEAE5;
+  border-color: #EBC2B6;
+}
+
+.priority-flag.medium {
+  color: #805A0A;
+  background: #FBF0D2;
+  border-color: #ECD69C;
+}
+
+.priority-flag.low {
+  color: #34634D;
+  background: #E4F1E8;
+  border-color: #B9D8C5;
+}
+
+html[data-theme="night"] .priority-flag.high {
+  color: #F4A38D;
+  background: #4A2B27;
+  border-color: #77463D;
+}
+
+html[data-theme="night"] .priority-flag.medium {
+  color: #F2D27D;
+  background: #473B20;
+  border-color: #75602B;
+}
+
+html[data-theme="night"] .priority-flag.low {
+  color: #8ED7B4;
+  background: #203F33;
+  border-color: #35664F;
+}
+
+.due-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.due-chip.overdue {
+  color: #B43C27;
+  background: #FBEAE5;
+  border-color: #E8BEB1;
+}
+
+.due-chip.today {
+  color: #7D5605;
+  background: #FBEDC6;
+  border-color: #E5C978;
+}
+
+.due-chip.soon {
+  color: #2F6C55;
+  background: #E3F0E8;
+  border-color: #B8D5C5;
+}
+
+.due-chip.later {
+  color: var(--ink-2);
+  background: var(--sheet);
+  border-color: var(--rule);
+}
+
+html[data-theme="night"] .due-chip.overdue {
+  color: #FFAE9C;
+  background: #4A2A27;
+  border-color: #78443A;
+}
+
+html[data-theme="night"] .due-chip.today {
+  color: #F6D782;
+  background: #463A20;
+  border-color: #786228;
+}
+
+html[data-theme="night"] .due-chip.soon {
+  color: #8ED7B4;
+  background: #203E32;
+  border-color: #36654E;
+}
+
+.tlist {
+  min-width: 930px;
+}
+
+.priority-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.priority-text.high { color: #B43C27; background: #FBEAE5; }
+.priority-text.medium { color: #805A0A; background: #FBF0D2; }
+.priority-text.low { color: #34634D; background: #E4F1E8; }
+html[data-theme="night"] .priority-text.high { color: #FFAE9C; background: #4A2A27; }
+html[data-theme="night"] .priority-text.medium { color: #F6D782; background: #463A20; }
+html[data-theme="night"] .priority-text.low { color: #8ED7B4; background: #203E32; }
+.due-overdue { color: var(--red); font-weight: 600; }
+
+.plan-sec {
+  border-top: 1px solid var(--rule-3);
+  padding-top: 13px;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+
+.plan-grid .dr-row {
+  margin: 0;
+  min-width: 0;
+}
+
+.plan-grid .dr-row label {
+  width: 56px;
+  font-size: 12px;
+}
+
+.plan-grid .dr-row select,
+.plan-grid .dr-row input {
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  font-size: 12px;
+}
+
+.plan-clear {
+  flex: none;
+  color: var(--pencil);
+  font-size: 11px;
+}
+
+.focus-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+.focus-label {
+  font-size: 12px;
+  color: var(--pencil);
+  margin-right: 2px;
+}
+
+.focus-running {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.focus-running b {
+  font: 700 16px var(--font-num);
+  margin-left: 4px;
+}
+
+.plan-hint {
+  margin-top: 9px;
+  font-size: 11px;
+  color: var(--pencil);
+  background: var(--sheet);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+/* ============ 专注浮窗 ============ */
+.focus-dock {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 74;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 330px;
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(18,28,39,.22), 0 2px 0 rgba(29,39,51,.08);
+  animation: focus-dock-in .28s cubic-bezier(.2,.8,.2,1) both;
+}
+
+@keyframes focus-dock-in {
+  from { opacity: 0; transform: translateY(12px) scale(.97); }
+}
+
+.focus-ring {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  flex: none;
+  background: conic-gradient(var(--green) var(--progress), var(--rule-3) 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.focus-ring::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.focus-ring span {
+  position: relative;
+  font: 700 12px var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-dock-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.focus-dock-text small {
+  font-size: 10px;
+  color: var(--green);
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.focus-dock-text button,
+.focus-dock-text > span {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-dock-text button:hover {
+  text-decoration: underline;
+}
+
+.focus-start {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.focus-clear {
+  margin-left: 0;
+}
+
+/* ============ 到期提醒 ============ */
+.reminder-stack {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  width: 310px;
+  z-index: 96;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.reminder-card {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--signal-line);
+  border-radius: 9px;
+  padding: 11px 13px 12px;
+  box-shadow: 0 16px 38px rgba(18,28,39,.25);
+  animation: reminder-in .3s cubic-bezier(.2,.8,.2,1) both;
+}
+
+@keyframes reminder-in {
+  from { opacity: 0; transform: translateX(18px) scale(.97); }
+}
+
+.reminder-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-2);
+  margin-bottom: 4px;
+}
+
+.reminder-bell {
+  font-size: 12px;
+  animation: bell-ring .6s ease-in-out 2;
+  display: inline-block;
+  transform-origin: 50% 10%;
+}
+
+@keyframes bell-ring {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(14deg); }
+  75% { transform: rotate(-14deg); }
+}
+
+.reminder-x {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.reminder-card > b {
+  display: block;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reminder-meta {
+  font-size: 11px;
+  color: var(--pencil);
+  margin: 3px 0 9px;
+}
+
+.reminder-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ============ 回收站与导出 ============ */
+.modal.trash-panel {
+  width: min(590px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+.trash-body {
+  padding: 10px 22px 12px;
+  overflow: auto;
+  min-height: 120px;
+}
+
+.trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 9px 10px;
+  background: var(--sheet);
+}
+
+.trash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trash-main b {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trash-main small {
+  font-size: 11px;
+  color: var(--pencil);
+}
+
+.export-box {
+  border-top: 1px dashed var(--rule-2);
+  margin-top: 15px;
+  padding-top: 13px;
+}
+
+.export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.export-head b {
+  display: block;
+  font-size: 13px;
+}
+
+.export-head small {
+  font-size: 11px;
+  color: var(--pencil);
+  line-height: 1.5;
+  display: block;
+  margin-top: 2px;
+}
+
+.export-head select {
+  flex: none;
+  max-width: 150px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.export-buttons {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Project } from '@/api/backend'
 import AnimatedCount from './AnimatedCount.vue'
 import { motionOK } from '@/motion/boardMotion'
@@ -11,12 +11,14 @@ import {
   createProject,
   deleteProject,
   restoreProject,
+  localDayBounds,
+  selectTodayView,
   selectProject,
   updateProject,
   updateProjectIcon,
 } from '@/stores/board'
 
-defineEmits<{ data: []; import: []; appearance: []; recap: [] }>()
+defineEmits<{ data: []; import: []; appearance: []; recap: []; trash: [] }>()
 
 const adding = ref(false)
 const newName = ref('')
@@ -32,6 +34,10 @@ let lastIndicatorTop: number | null = null
 
 const palette = ['#3B5BA9', '#7A5BA6', '#2A7F9E', '#B0702E', '#B4466A', '#6E7B2F']
 const icons = ['🧭', '🌐', '🌿', '📋', '🚀', '💡', '🎯', '🛠️', '📚', '🎨', '🏠', '✈️', '💼', '📊', '🎵', '☕']
+const todayDueCount = computed(() => {
+  const end = localDayBounds(Date.now()).end
+  return board.tasks.filter((t) => t.status !== 'done' && t.dueAt > 0 && t.dueAt < end).length
+})
 
 function allCounts() {
   const counts = { todo: 0, doing: 0, done: 0 }
@@ -178,7 +184,12 @@ defineExpose({ startAdd })
     <div class="side-head">项目</div>
     <nav ref="plist" class="plist" aria-label="项目列表" data-tour="projects">
       <div ref="indicator" class="side-ind" aria-hidden="true"></div>
-      <div class="pitem" :class="{ active: board.currentProjectId === 0 }" @click="selectProject(0)">
+      <div class="pitem today-item" :class="{ active: board.currentProjectId === 0 && board.dueFilter === 'today' }" @click="selectTodayView">
+        <span class="today-sun" aria-hidden="true">☀</span>
+        <span class="pname">今天要做</span>
+        <AnimatedCount v-if="todayDueCount" class="cnt doing" title="今天到期和已逾期" :value="todayDueCount" />
+      </div>
+      <div class="pitem" :class="{ active: board.currentProjectId === 0 && board.dueFilter === 'all' }" @click="selectProject(0)">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1.2" /><rect x="9" y="2" width="5" height="5" rx="1.2" /><rect x="2" y="9" width="5" height="5" rx="1.2" /><rect x="9" y="9" width="5" height="5" rx="1.2" /></svg>
         <span class="pname">全部项目</span>
         <span class="pcount">
@@ -293,6 +304,10 @@ defineExpose({ startAdd })
       <button class="side-data" @click="$emit('data')">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="3.5" rx="5" ry="2" /><path d="M3 3.5v9c0 1.1 2.2 2 5 2s5-.9 5-2v-9M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></svg>
         <span>数据与备份</span>
+      </button>
+      <button class="side-data" @click="$emit('trash')">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5" /></svg>
+        <span>回收站</span>
       </button>
     </div>
   </aside>

@@ -32,6 +32,36 @@ const searchHint = computed(() => {
   if (props.task.subtasks.some((s) => s.title.toLocaleLowerCase().includes(q))) return '命中子步骤'
   return ''
 })
+const priorityInfo = computed(() => {
+  const map: Record<string, { label: string; cls: string }> = {
+    high: { label: '高', cls: 'high' }, medium: { label: '中', cls: 'medium' }, low: { label: '低', cls: 'low' },
+  }
+  return map[props.task.priority] ?? null
+})
+const dueInfo = computed(() => {
+  const t = props.task
+  if (!t.dueAt || t.status === 'done') return null
+  const now = Date.now()
+  const dueMs = t.dueAt
+  const d = new Date(dueMs)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const afterTomorrow = new Date(today)
+  afterTomorrow.setDate(afterTomorrow.getDate() + 2)
+  if (dueMs < now) {
+    const mins = Math.floor((now - dueMs) / 60000)
+    const label = mins < 60 ? `已逾期 ${Math.max(1, mins)} 分钟` : mins < 1440 ? `已逾期 ${Math.floor(mins / 60)} 小时` : `已逾期 ${Math.floor(mins / 1440)} 天`
+    return { label, tone: 'overdue' }
+  }
+  if (dueMs < tomorrow.getTime()) return { label: `今天 ${hm} 到期`, tone: 'today' }
+  if (dueMs < afterTomorrow.getTime()) return { label: `明天 ${hm} 到期`, tone: 'soon' }
+  if (dueMs - now < 7 * 86400000) return { label: `${Math.ceil((dueMs - now) / 86400000)} 天后到期`, tone: 'soon' }
+  return { label: `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm} 到期`, tone: 'later' }
+})
 
 function pickStatus(status: Status) {
   statusMenu.value = false
@@ -123,6 +153,11 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
     </div>
     <div class="card-meta">
       <span v-if="showProject" class="chip"><i :style="{ background: projectColor(task.projectId) }"></i>{{ projectName(task.projectId) }}</span>
+      <span v-if="priorityInfo" class="priority-flag" :class="priorityInfo.cls" :title="`优先级：${priorityInfo.label}`">⚑ {{ priorityInfo.label }}</span>
+      <span v-if="dueInfo" class="due-chip" :class="dueInfo.tone">
+        <svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2" /><path d="M5 1.5v3M11 1.5v3M2 6.5h12" /></svg>
+        {{ dueInfo.label }}
+      </span>
       <span v-if="task.group" class="chip">{{ task.group }}</span>
       <span v-if="searchHint" class="chip hit-chip">{{ searchHint }}</span>
       <button

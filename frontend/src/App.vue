@@ -33,6 +33,11 @@ import CompletionStamp from '@/components/CompletionStamp.vue'
 import FocusBanner from '@/components/FocusBanner.vue'
 import OnboardingTour from '@/components/OnboardingTour.vue'
 import WeeklyRecapDialog from '@/components/WeeklyRecapDialog.vue'
+import FocusDock from '@/components/FocusDock.vue'
+import ReminderStack from '@/components/ReminderStack.vue'
+import TrashDialog from '@/components/TrashDialog.vue'
+import { startReminderWatcher, stopReminderWatcher } from '@/stores/reminders'
+import { loadFocusState } from '@/stores/focus'
 
 const sidebar = ref<InstanceType<typeof ProjectSidebar> | null>(null)
 const dataOpen = ref(false)
@@ -44,6 +49,7 @@ const closing = ref(false)
 const titleSwap = ref(false)
 const appearanceOpen = ref(false)
 const recapOpen = ref(false)
+const trashOpen = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
 let fileDepth = 0
 let offClose: (() => void) | null = null
@@ -135,7 +141,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   if (board.tourActive) return
   const target = event.target as HTMLElement | null
   const typing = !!target && typeof target.matches === 'function' && target.matches('input,textarea,select,[contenteditable="true"]')
-  const overlayOpen = dataOpen.value || importOpen.value || appearanceOpen.value || recapOpen.value || !!ui.confirmState || !!document.querySelector('.modal')
+  const overlayOpen = dataOpen.value || importOpen.value || appearanceOpen.value || recapOpen.value || trashOpen.value || !!ui.confirmState || !!document.querySelector('.modal')
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     if (overlayOpen) return
     event.preventDefault()
@@ -163,7 +169,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   }
   if (event.key !== 'Escape') return
   if (document.querySelector('.modal.confirm')) return
-  if (dataOpen.value || importOpen.value) return
+  if (dataOpen.value || importOpen.value || trashOpen.value) return
   if (board.openTaskId != null) void closeTask()
 }
 
@@ -184,7 +190,8 @@ async function boot() {
   } catch {
     // reload reports fatal database errors.
   }
-  await Promise.all([loadSettings(), reload()])
+  await Promise.all([loadSettings(), reload(), loadFocusState()])
+  startReminderWatcher()
   await animateCardsIn()
   setTimeout(() => {
     board.intro = false
@@ -230,6 +237,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   offClose?.()
   if (titleSwapTimer) clearTimeout(titleSwapTimer)
+  stopReminderWatcher()
 })
 </script>
 
@@ -249,6 +257,7 @@ onBeforeUnmount(() => {
         @import="openImport()"
         @appearance="appearanceOpen = true"
         @recap="recapOpen = true"
+        @trash="trashOpen = true"
       />
       <main id="main">
         <div v-if="board.loading" class="app-loading">正在读取任务…</div>
@@ -276,6 +285,7 @@ onBeforeUnmount(() => {
                 <span v-if="currentProject.icon" class="picon lg" :style="{ background: `${currentProject.color}24` }">{{ currentProject.icon }}</span>
                 <span v-else class="pdot lg" :style="{ background: currentProject.color }"></span>{{ currentProject.name }}
               </template>
+              <template v-else-if="board.dueFilter === 'today'"><span class="today-sun toolbar-sun">☀</span>今天要做</template>
               <template v-else>全部项目</template>
               <span class="tb-counts">
                 <span><AnimatedCount :value="scopeCounts.todo" />待办</span>
@@ -292,6 +302,12 @@ onBeforeUnmount(() => {
               <select v-model="board.group" title="按分组筛选" aria-label="按分组筛选">
                 <option value="">全部分组</option>
                 <option v-for="g in availableGroups" :key="g" :value="g">{{ g }}</option>
+              </select>
+              <select v-model="board.dueFilter" class="due-filter" title="按时间筛选" aria-label="按时间筛选">
+                <option value="all">全部时间</option>
+                <option value="today">今天要做</option>
+                <option value="overdue">已逾期</option>
+                <option value="upcoming">未来 7 天</option>
               </select>
               <div class="seg" role="group" aria-label="视图切换">
                 <button :class="{ on: board.view === 'board' }" @click="board.view = 'board'">看板</button>
@@ -322,9 +338,12 @@ onBeforeUnmount(() => {
     <DataDialog v-if="dataOpen" :info="dataInfo" @close="dataOpen = false" @restored="onDataRestored" />
     <AppearanceDialog v-if="appearanceOpen" @close="appearanceOpen = false" @replay="replayTour" />
     <WeeklyRecapDialog v-if="recapOpen" @close="recapOpen = false" />
+    <TrashDialog v-if="trashOpen" @close="trashOpen = false" />
     <ConfirmDialog />
     <ToastStack />
     <CompletionStamp />
+    <FocusDock />
+    <ReminderStack />
     <OnboardingTour v-if="board.tourActive && !board.loading" />
     <div id="drop-overlay" :class="{ show: dropActive }">
       <div class="box">松开鼠标，导入 Markdown 文件<small>只支持 .md / .markdown，可以一次拖多个</small></div>
