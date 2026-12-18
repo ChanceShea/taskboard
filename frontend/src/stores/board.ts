@@ -1,6 +1,8 @@
 import { computed, reactive } from 'vue'
-import { api, errorText, type Project, type Status, type Subtask, type Task, type TaskPatch } from '@/api/backend'
+import { api, errorText, type Project, type Settings, type Status, type Subtask, type Task, type TaskPatch } from '@/api/backend'
 import { invalidateUndo, reportError, showUndo, toast, confirmAction } from './ui'
+import { celebrateCompletion } from './feedback'
+import { playCompletionSound } from '@/motion/sound'
 import {
   animateDrawerOut,
   captureBoardMotion,
@@ -26,6 +28,15 @@ export const board = reactive({
   refreshing: false,
   fatalError: '',
   intro: true,
+  prefs: {
+    theme: 'paper',
+    soundEnabled: false,
+    onboardingDone: false,
+    focusTaskId: 0,
+    focusDate: '',
+  } as Settings,
+  tourActive: false,
+  addTaskTick: 0,
 })
 
 type FlushHook = () => Promise<boolean>
@@ -65,6 +76,106 @@ export const scopeCounts = computed(() => {
   for (const t of scopedTasks.value) counts[t.status]++
   return counts
 })
+
+function sameLocalDay(ts: number, now = new Date()): boolean {
+  if (!ts) return false
+  const d = new Date(ts)
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+}
+
+export const todayCompletedCount = computed(() => board.tasks.filter((t) => t.status === 'done' && sameLocalDay(t.completedAt)).length)
+
+export const focusedTask = computed<Task | null>(() => {
+  if (!board.prefs.focusTaskId || board.prefs.focusDate !== localDateKey()) return null
+  return board.tasks.find((t) => t.id === board.prefs.focusTaskId) ?? null
+})
+
+function localDateKey(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+export function applyTheme(): void {
+  if (typeof document !== 'undefined') document.documentElement.dataset.theme = board.prefs.theme || 'paper'
+}
+
+export async function loadSettings(): Promise<void> {
+  try {
+    const settings = await api.GetSettings()
+    Object.assign(board.prefs, settings)
+    applyTheme()
+    if (!board.prefs.onboardingDone) board.tourActive = true
+  } catch (error) {
+    reportError(error, '读取外观设置失败')
+  }
+}
+
+export async function savePreferences(theme: string, soundEnabled: boolean): Promise<void> {
+  const previous = { ...board.prefs }
+  board.prefs.theme = theme
+  board.prefs.soundEnabled = soundEnabled
+  applyTheme()
+  try {
+    const settings = await api.UpdatePreferences(theme, soundEnabled)
+    for (const key of ['theme', 'soundEnabled', 'onboardingDone', 'focusTaskId', 'focusDate'] as const) {
+      ;(board.prefs as unknown as Record<string, unknown>)[key] = settings[key]
+    }
+    applyTheme()
+  } catch (error) {
+    board.prefs.theme = previous.theme
+    board.prefs.soundEnabled = previous.soundEnabled
+    applyTheme()
+    reportError(error)
+  }
+}
+
+export async function setTheme(theme: string): Promise<void> {
+  if (theme === board.prefs.theme) return
+  await savePreferences(theme, board.prefs.soundEnabled)
+}
+
+export async function setSoundEnabled(enabled: boolean): Promise<void> {
+  await savePreferences(board.prefs.theme, enabled)
+}
+
+export async function finishTour(skipped = false): Promise<void> {
+  board.tourActive = false
+  try {
+    const settings = await api.SetOnboardingDone(true)
+    Object.assign(board.prefs, settings)
+    if (!skipped) toast('随时可以在「外观与声音」里重看引导')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+export function replayTour(): void {
+  board.tourActive = true
+}
+
+export async function toggleTodayFocus(task: Task): Promise<void> {
+  if (task.status === 'done') {
+    toast('已完成的任务可以好好休息了')
+    return
+  }
+  const target = board.prefs.focusTaskId === task.id ? 0 : task.id
+  try {
+    const settings = await api.SetTodayFocus(target)
+    Object.assign(board.prefs, settings)
+    if (target) toast(`已把「${task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title}」设为今日焦点`)
+    else toast('已取消今日焦点')
+  } catch (error) {
+    reportError(error)
+  }
+}
+
+export async function clearTodayFocus(): Promise<void> {
+  try {
+    const settings = await api.SetTodayFocus(0)
+    Object.assign(board.prefs, settings)
+  } catch (error) {
+    reportError(error)
+  }
+}
 
 export const filteredTasks = computed<Task[]>(() => {
   const q = board.search.trim().toLowerCase()
@@ -136,6 +247,16 @@ export async function openTask(id: number) {
   board.openTaskId = id
 }
 
+export function requestAddTask() {
+  if (!activeProjects.value.length) {
+    toast('先新建一个项目，再添加任务')
+    return
+  }
+  board.view = 'board'
+  board.search = ''
+  board.addTaskTick++
+}
+
 export async function closeTask() {
   if (board.openTaskId == null) return
   if (!(await flushPending())) return
@@ -157,6 +278,17 @@ export async function createProject(name: string): Promise<Project | null> {
 export async function updateProject(id: number, name: string, color: string): Promise<boolean> {
   try {
     await api.UpdateProject(id, name, color)
+    await reload({ silent: true })
+    return true
+  } catch (error) {
+    reportError(error)
+    return false
+  }
+}
+
+export async function updateProjectIcon(id: number, icon: string): Promise<boolean> {
+  try {
+    await api.SetProjectIcon(id, icon)
     await reload({ silent: true })
     return true
   } catch (error) {
@@ -255,6 +387,10 @@ export async function applyStatus(task: Task, status: Status): Promise<boolean> 
       toStatus: status,
       animateStatus: true,
     })
+    if (status === 'done' && task.status !== 'done') {
+      celebrateCompletion(task.title, todayCompletedCount.value)
+      if (board.prefs.soundEnabled) playCompletionSound()
+    }
     if (result.undoToken) {
       const title = task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title
       showUndo(`「${title}」改为${statusLabel(status)}`, task.id, async () => {
@@ -305,6 +441,8 @@ export async function moveTask(id: number, status: Status, beforeId: number, rel
       releaseRect,
     })
     if (status === 'done' && old.status !== 'done') {
+      celebrateCompletion(old.title, todayCompletedCount.value)
+      if (board.prefs.soundEnabled) playCompletionSound()
       const title = old.title.length > 20 ? `${old.title.slice(0, 20)}…` : old.title
       toast(`「${title}」已完成`)
     }

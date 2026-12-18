@@ -42,6 +42,10 @@ export function DeleteTask(arg1) {
   return window['go']['main']['App']['DeleteTask'](arg1);
 }
 
+export function GetSettings() {
+  return window['go']['main']['App']['GetSettings']();
+}
+
 export function GetTask(arg1) {
   return window['go']['main']['App']['GetTask'](arg1);
 }
@@ -74,20 +78,40 @@ export function RestoreBackup(arg1) {
   return window['go']['main']['App']['RestoreBackup'](arg1);
 }
 
+export function SaveRecapImage(arg1) {
+  return window['go']['main']['App']['SaveRecapImage'](arg1);
+}
+
 export function SaveTemplate() {
   return window['go']['main']['App']['SaveTemplate']();
+}
+
+export function SetOnboardingDone(arg1) {
+  return window['go']['main']['App']['SetOnboardingDone'](arg1);
 }
 
 export function SetProjectArchived(arg1, arg2) {
   return window['go']['main']['App']['SetProjectArchived'](arg1, arg2);
 }
 
+export function SetProjectIcon(arg1, arg2) {
+  return window['go']['main']['App']['SetProjectIcon'](arg1, arg2);
+}
+
 export function SetStatus(arg1, arg2) {
   return window['go']['main']['App']['SetStatus'](arg1, arg2);
 }
 
+export function SetTodayFocus(arg1) {
+  return window['go']['main']['App']['SetTodayFocus'](arg1);
+}
+
 export function UndoStatus(arg1) {
   return window['go']['main']['App']['UndoStatus'](arg1);
+}
+
+export function UpdatePreferences(arg1, arg2) {
+  return window['go']['main']['App']['UpdatePreferences'](arg1, arg2);
 }
 
 export function UpdateProject(arg1, arg2, arg3) {

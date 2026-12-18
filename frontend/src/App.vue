@@ -2,16 +2,20 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import { api, type DataInfo, type ImportResult } from '@/api/backend'
-import { toast } from '@/stores/ui'
+import { toast, ui } from '@/stores/ui'
 import { animateCardsIn, captureBoardMotion, highlightNewCards, playBoardTransition } from '@/motion/boardMotion'
 import {
   activeProjects,
+  applyStatus,
   availableGroups,
   board,
   closeTask,
   filteredTasks,
   flushPending,
+  loadSettings,
+  replayTour,
   reload,
+  requestAddTask,
   scopeCounts,
   selectedTask,
 } from '@/stores/board'
@@ -24,6 +28,11 @@ import ProjectSidebar from '@/components/ProjectSidebar.vue'
 import TaskDrawer from '@/components/TaskDrawer.vue'
 import ToastStack from '@/components/ToastStack.vue'
 import AnimatedCount from '@/components/AnimatedCount.vue'
+import AppearanceDialog from '@/components/AppearanceDialog.vue'
+import CompletionStamp from '@/components/CompletionStamp.vue'
+import FocusBanner from '@/components/FocusBanner.vue'
+import OnboardingTour from '@/components/OnboardingTour.vue'
+import WeeklyRecapDialog from '@/components/WeeklyRecapDialog.vue'
 
 const sidebar = ref<InstanceType<typeof ProjectSidebar> | null>(null)
 const dataOpen = ref(false)
@@ -33,6 +42,9 @@ const dataInfo = ref<DataInfo>({ dataDir: '', databasePath: '', backupDir: '', w
 const dropActive = ref(false)
 const closing = ref(false)
 const titleSwap = ref(false)
+const appearanceOpen = ref(false)
+const recapOpen = ref(false)
+const searchInput = ref<HTMLInputElement | null>(null)
 let fileDepth = 0
 let offClose: (() => void) | null = null
 let titleSwapTimer: ReturnType<typeof setTimeout> | null = null
@@ -120,10 +132,49 @@ function clearFilter() {
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
+  if (board.tourActive) return
+  const target = event.target as HTMLElement | null
+  const typing = !!target && typeof target.matches === 'function' && target.matches('input,textarea,select,[contenteditable="true"]')
+  const overlayOpen = dataOpen.value || importOpen.value || appearanceOpen.value || recapOpen.value || !!ui.confirmState || !!document.querySelector('.modal')
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    if (overlayOpen) return
+    event.preventDefault()
+    focusSearch()
+    return
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (event.key === '/' && !typing && !overlayOpen) {
+    event.preventDefault()
+    focusSearch()
+    return
+  }
+  if ((event.key === 'n' || event.key === 'N') && !typing && !overlayOpen && board.openTaskId == null) {
+    event.preventDefault()
+    requestAddTask()
+    return
+  }
+  if (['1', '2', '3'].includes(event.key) && !typing && !overlayOpen && board.openTaskId != null) {
+    const task = selectedTask.value
+    if (task) {
+      event.preventDefault()
+      void applyStatus(task, ({ '1': 'todo', '2': 'doing', '3': 'done' } as Record<string, string>)[event.key])
+    }
+    return
+  }
   if (event.key !== 'Escape') return
   if (document.querySelector('.modal.confirm')) return
   if (dataOpen.value || importOpen.value) return
   if (board.openTaskId != null) void closeTask()
+}
+
+function focusSearch() {
+  searchInput.value?.focus()
+  searchInput.value?.select()
+}
+
+function onSearchEscape() {
+  if (board.search) board.search = ''
+  else searchInput.value?.blur()
 }
 
 async function boot() {
@@ -133,7 +184,7 @@ async function boot() {
   } catch {
     // reload reports fatal database errors.
   }
-  await reload()
+  await Promise.all([loadSettings(), reload()])
   await animateCardsIn()
   setTimeout(() => {
     board.intro = false
@@ -192,7 +243,13 @@ onBeforeUnmount(() => {
     @drop="onDrop"
   >
     <div class="body">
-      <ProjectSidebar ref="sidebar" @data="dataOpen = true" @import="openImport()" />
+      <ProjectSidebar
+        ref="sidebar"
+        @data="dataOpen = true"
+        @import="openImport()"
+        @appearance="appearanceOpen = true"
+        @recap="recapOpen = true"
+      />
       <main id="main">
         <div v-if="board.loading" class="app-loading">正在读取任务…</div>
         <div v-else-if="board.fatalError && !board.projects.length" class="app-error">
@@ -216,7 +273,8 @@ onBeforeUnmount(() => {
           <div class="toolbar">
             <div class="tb-title" :class="{ swap: titleSwap }">
               <template v-if="currentProject">
-                <span class="pdot lg" :style="{ background: currentProject.color }"></span>{{ currentProject.name }}
+                <span v-if="currentProject.icon" class="picon lg" :style="{ background: `${currentProject.color}24` }">{{ currentProject.icon }}</span>
+                <span v-else class="pdot lg" :style="{ background: currentProject.color }"></span>{{ currentProject.name }}
               </template>
               <template v-else>全部项目</template>
               <span class="tb-counts">
@@ -225,10 +283,10 @@ onBeforeUnmount(() => {
                 <span><AnimatedCount :value="scopeCounts.done" />已完成</span>
               </span>
             </div>
-            <div class="tb-right">
+            <div class="tb-right" data-tour="toolbar">
               <div class="search" :class="{ has: !!board.search }">
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-                <input v-model="board.search" placeholder="搜索标题、说明、子步骤" aria-label="搜索任务" />
+                <input ref="searchInput" v-model="board.search" placeholder="搜索 / Ctrl+K" aria-label="搜索任务" @keydown.escape.stop.prevent="onSearchEscape" />
                 <button v-if="board.search" class="clear" title="清除搜索" @click="board.search = ''">✕</button>
               </div>
               <select v-model="board.group" title="按分组筛选" aria-label="按分组筛选">
@@ -242,6 +300,7 @@ onBeforeUnmount(() => {
               <button class="btn primary" @click="openImport()">导入 md</button>
             </div>
           </div>
+          <FocusBanner />
           <div id="content" class="content">
             <BoardView
               v-if="board.view === 'board'"
@@ -261,8 +320,12 @@ onBeforeUnmount(() => {
     </div>
     <ImportDialog v-if="importOpen" :initial-files="importInitialFiles" @close="closeImport" @applied="onImportApplied" @view="onImportView" />
     <DataDialog v-if="dataOpen" :info="dataInfo" @close="dataOpen = false" @restored="onDataRestored" />
+    <AppearanceDialog v-if="appearanceOpen" @close="appearanceOpen = false" @replay="replayTour" />
+    <WeeklyRecapDialog v-if="recapOpen" @close="recapOpen = false" />
     <ConfirmDialog />
     <ToastStack />
+    <CompletionStamp />
+    <OnboardingTour v-if="board.tourActive && !board.loading" />
     <div id="drop-overlay" :class="{ show: dropActive }">
       <div class="box">松开鼠标，导入 Markdown 文件<small>只支持 .md / .markdown，可以一次拖多个</small></div>
     </div>

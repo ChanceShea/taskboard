@@ -70,19 +70,20 @@ func seedPrototypeWorkspace(ctx context.Context, tx *sql.Tx, now int64) error {
 	projects := []struct {
 		name     string
 		color    string
+		icon     string
 		archived int
 		created  int64
 		updated  int64
 	}{
-		{"任务看板开发", "#3B5BA9", 0, now - 30*day, now},
-		{"官网改版", "#7A5BA6", 0, now - 20*day, now},
-		{"个人事务", "#2A7F9E", 0, now - 10*day, now},
-		{"去年的旧项目", "#B0702E", 1, now - 300*day, now - 200*day},
+		{"任务看板开发", "#3B5BA9", "🧭", 0, now - 30*day, now},
+		{"官网改版", "#7A5BA6", "🌐", 0, now - 20*day, now},
+		{"个人事务", "#2A7F9E", "🌿", 0, now - 10*day, now},
+		{"去年的旧项目", "#B0702E", "🗂️", 1, now - 300*day, now - 200*day},
 	}
 	ids := make([]int64, len(projects))
 	for i, p := range projects {
-		res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,archived,sort,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?)`, p.name, model.Normalize(p.name), p.color, p.archived, i+1, p.created, p.updated)
+		res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,icon,archived,sort,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?)`, p.name, model.Normalize(p.name), p.color, p.icon, p.archived, i+1, p.created, p.updated)
 		if err != nil {
 			return err
 		}

@@ -49,8 +49,8 @@ func createProjectTx(ctx context.Context, tx *sql.Tx, name string, now int64) (m
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort),0)+1 FROM projects`).Scan(&sort); err != nil {
 		return model.Project{}, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,archived,sort,created_at,updated_at)
-		VALUES(?,?,?,0,?,?,?)`, name, model.Normalize(name), color, sort, now, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,icon,archived,sort,created_at,updated_at)
+		VALUES(?,?,?,'📌',0,?,?,?)`, name, model.Normalize(name), color, sort, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 			return model.Project{}, model.ErrNameConflict
@@ -65,7 +65,7 @@ func createProjectTx(ctx context.Context, tx *sql.Tx, name string, now int64) (m
 		model.ColorSeqMetaKey, strconv.FormatInt(seq+1, 10)); err != nil {
 		return model.Project{}, err
 	}
-	return model.Project{ID: id, Name: name, Color: color, Sort: sort, CreatedAt: now, UpdatedAt: now}, nil
+	return model.Project{ID: id, Name: name, Color: color, Icon: "📌", Sort: sort, CreatedAt: now, UpdatedAt: now}, nil
 }
 
 func nextTaskSort(ctx context.Context, tx *sql.Tx, status model.Status) (int64, error) {

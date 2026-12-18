@@ -22,6 +22,8 @@ export function DeleteSubtask(arg1:number):Promise<void>;
 
 export function DeleteTask(arg1:number):Promise<void>;
 
+export function GetSettings():Promise<model.Settings>;
+
 export function GetTask(arg1:number):Promise<model.Task>;
 
 export function ListBackups():Promise<Array<model.Backup>>;
@@ -38,13 +40,23 @@ export function PreviewImport(arg1:Array<model.ImportFile>,arg2:Array<model.File
 
 export function RestoreBackup(arg1:string):Promise<void>;
 
+export function SaveRecapImage(arg1:string):Promise<string>;
+
 export function SaveTemplate():Promise<string>;
+
+export function SetOnboardingDone(arg1:boolean):Promise<model.Settings>;
 
 export function SetProjectArchived(arg1:number,arg2:boolean):Promise<void>;
 
+export function SetProjectIcon(arg1:number,arg2:string):Promise<void>;
+
 export function SetStatus(arg1:number,arg2:string):Promise<model.StatusChange>;
 
+export function SetTodayFocus(arg1:number):Promise<model.Settings>;
+
 export function UndoStatus(arg1:string):Promise<void>;
+
+export function UpdatePreferences(arg1:string,arg2:boolean):Promise<model.Settings>;
 
 export function UpdateProject(arg1:number,arg2:string,arg3:string):Promise<void>;
 

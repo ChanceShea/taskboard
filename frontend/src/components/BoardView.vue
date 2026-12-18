@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { Status, Task } from '@/api/backend'
 import TaskCard from './TaskCard.vue'
 import AnimatedCount from './AnimatedCount.vue'
@@ -47,6 +47,13 @@ const columns = computed(() => {
   result.done.older.sort((a, b) => b.completedAt - a.completedAt || b.id - a.id)
   return result
 })
+
+watch(
+  () => board.addTaskTick,
+  async () => {
+    if (board.view === 'board') await startAdding()
+  },
+)
 
 const emptyMessages: Record<Status, string> = {
   todo: '暂无待办。点下方「添加任务」，或把 md 文件拖进窗口导入',
@@ -150,7 +157,7 @@ async function onDrop(event: DragEvent, status: Status) {
     <span>没有找到{{ board.search.trim() ? `包含「${board.search.trim()}」的` : '' }}任务{{ board.group ? `（分组：${board.group}）` : '' }}。</span>
     <button class="link-btn" @click="emit('clearFilter')">清除筛选</button>
   </div>
-  <div class="board">
+  <div class="board" data-tour="board">
     <section
       v-for="s in STATUSES"
       :key="s.key"
@@ -216,7 +223,7 @@ async function onDrop(event: DragEvent, status: Status) {
             </div>
             <div class="tip">回车添加并继续输入下一条，Esc 取消{{ board.group ? `；将放进分组「${board.group}」` : '' }}</div>
           </div>
-          <button v-else class="add-task" @click.stop="startAdding">＋ 添加任务</button>
+          <button v-else class="add-task" title="快捷键 N" @click.stop="startAdding">＋ 添加任务</button>
         </template>
       </div>
     </section>

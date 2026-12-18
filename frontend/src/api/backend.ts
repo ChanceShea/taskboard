@@ -18,6 +18,7 @@ export type ItemPick = model.ItemPick
 export type ImportFile = model.ImportFile
 export type ImportResult = model.ImportResult
 export type StatusChange = model.StatusChange
+export type Settings = model.Settings
 
 export const api = generated
 

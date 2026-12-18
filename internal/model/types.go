@@ -38,11 +38,21 @@ type Project struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	Color     string `json:"color"`
+	Icon      string `json:"icon"`
 	Archived  bool   `json:"archived"`
 	Sort      int64  `json:"sort"`
 	CreatedAt int64  `json:"createdAt"`
 	UpdatedAt int64  `json:"updatedAt"`
 	Counts    Counts `json:"counts"`
+}
+
+// Settings are persisted per local user in the meta table.
+type Settings struct {
+	Theme          string `json:"theme"`
+	SoundEnabled   bool   `json:"soundEnabled"`
+	OnboardingDone bool   `json:"onboardingDone"`
+	FocusTaskID    int64  `json:"focusTaskId"`
+	FocusDate      string `json:"focusDate"`
 }
 
 // Subtask is a single-level checklist item under a Task.

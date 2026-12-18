@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -369,5 +370,97 @@ func TestPrototypeDemoSeed(t *testing.T) {
 	otherProjects, _ := other.ListProjects()
 	if len(otherProjects) != 1 {
 		t.Fatalf("non-empty store changed: %d", len(otherProjects))
+	}
+}
+
+func TestPreferencesFocusAndProjectIcon(t *testing.T) {
+	s, now := newTestStore(t)
+	settings, err := s.GetSettings()
+	if err != nil || settings.Theme != "paper" || settings.SoundEnabled || settings.OnboardingDone || settings.FocusTaskID != 0 {
+		t.Fatalf("default settings = %+v err=%v", settings, err)
+	}
+	settings, err = s.UpdatePreferences("night", true)
+	if err != nil || settings.Theme != "night" || !settings.SoundEnabled {
+		t.Fatalf("updated settings = %+v err=%v", settings, err)
+	}
+	if _, err := s.UpdatePreferences("unknown", true); err == nil {
+		t.Fatal("unknown theme should be rejected")
+	}
+	if settings, _ = s.SetOnboardingDone(true); !settings.OnboardingDone {
+		t.Fatal("onboarding flag not persisted")
+	}
+	p := mustProject(t, s, "专注项目")
+	if err := s.SetProjectIcon(p.ID, "🚀"); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ := s.ListProjects()
+	if len(projects) != 1 || projects[0].Icon != "🚀" {
+		t.Fatalf("project icon not persisted: %+v", projects)
+	}
+	task := mustTask(t, s, p, "今日焦点任务")
+	settings, err = s.SetTodayFocus(task.ID)
+	if err != nil || settings.FocusTaskID != task.ID || settings.FocusDate != now.Format("2006-01-02") {
+		t.Fatalf("focus settings = %+v err=%v", settings, err)
+	}
+	// Reopen simulation: same day it persists.
+	reloaded, err := s.GetSettings()
+	if err != nil || reloaded.FocusTaskID != task.ID {
+		t.Fatalf("focus not persisted: %+v err=%v", reloaded, err)
+	}
+	*now = now.Add(24 * time.Hour)
+	nextDay, _ := s.GetSettings()
+	if nextDay.FocusTaskID != 0 {
+		t.Fatalf("focus should be empty on the next day: %+v", nextDay)
+	}
+	// Completed tasks cannot be newly pinned.
+	if _, err := s.SetStatus(task.ID, model.StatusDone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetTodayFocus(task.ID); err == nil {
+		t.Fatal("completed task should not be accepted as new focus")
+	}
+}
+
+func TestMigrateV1ToV2PreservesData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "taskboard.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{
+		`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`INSERT INTO meta VALUES('schema_version','1'),('demo_seeded','1'),('project_color_seq','1')`,
+		`CREATE TABLE projects (id INTEGER PRIMARY KEY,name TEXT NOT NULL,name_key TEXT NOT NULL,color TEXT NOT NULL,archived INTEGER NOT NULL DEFAULT 0,sort INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`,
+		`INSERT INTO projects VALUES(1,'任务看板开发','任务看板开发','#3B5BA9',0,1,1,1)`,
+		`CREATE TABLE tasks (id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL,group_name TEXT NOT NULL DEFAULT '',sort INTEGER NOT NULL,source_type TEXT NOT NULL DEFAULT 'manual',source_file TEXT,source_line INTEGER,source_at INTEGER,assignee TEXT NOT NULL DEFAULT 'me',created_at INTEGER NOT NULL,started_at INTEGER,completed_at INTEGER,updated_at INTEGER NOT NULL,version INTEGER NOT NULL DEFAULT 1)`,
+		`INSERT INTO tasks(id,project_id,title,status,sort,created_at,updated_at) VALUES(9,1,'旧任务','todo',10,1,1)`,
+		`CREATE TABLE subtasks (id INTEGER PRIMARY KEY,task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,title TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,sort INTEGER NOT NULL)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("prepare v1: %v", err)
+		}
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	projects, _ := s.ListProjects()
+	if len(projects) != 1 || projects[0].Icon != "🧭" || projects[0].Name != "任务看板开发" {
+		t.Fatalf("migrated project = %+v", projects)
+	}
+	task, err := s.GetTask(9)
+	if err != nil || task.Title != "旧任务" {
+		t.Fatalf("old task missing after migration: %+v err=%v", task, err)
+	}
+	version := ""
+	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&version); err != nil || version != "2" {
+		t.Fatalf("schema version after migration = %q err=%v", version, err)
+	}
+	settings, _ := s.GetSettings()
+	if settings.Theme != "paper" || settings.SoundEnabled || settings.OnboardingDone {
+		t.Fatalf("migrated settings = %+v", settings)
 	}
 }

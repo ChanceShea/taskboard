@@ -410,6 +410,7 @@ export namespace model {
 	    id: number;
 	    name: string;
 	    color: string;
+	    icon: string;
 	    archived: boolean;
 	    sort: number;
 	    createdAt: number;
@@ -425,6 +426,7 @@ export namespace model {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.color = source["color"];
+	        this.icon = source["icon"];
 	        this.archived = source["archived"];
 	        this.sort = source["sort"];
 	        this.createdAt = source["createdAt"];
@@ -449,6 +451,26 @@ export namespace model {
 		    }
 		    return a;
 		}
+	}
+	export class Settings {
+	    theme: string;
+	    soundEnabled: boolean;
+	    onboardingDone: boolean;
+	    focusTaskId: number;
+	    focusDate: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.theme = source["theme"];
+	        this.soundEnabled = source["soundEnabled"];
+	        this.onboardingDone = source["onboardingDone"];
+	        this.focusTaskId = source["focusTaskId"];
+	        this.focusDate = source["focusDate"];
+	    }
 	}
 	export class Subtask {
 	    id: number;

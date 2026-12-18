@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Status, Task } from '@/api/backend'
 import StatusGlyph from './StatusGlyph.vue'
+import HighlightText from './HighlightText.vue'
 import { motionOK } from '@/motion/boardMotion'
 import {
   applyStatus,
@@ -13,6 +14,7 @@ import {
   quickNext,
   relativeCompleted,
   statusLabel,
+  toggleTodayFocus,
   toggleSubtask,
 } from '@/stores/board'
 
@@ -23,6 +25,13 @@ const statusMenu = ref(false)
 const root = ref<HTMLElement | null>(null)
 const glyph: Record<string, string> = { todo: '[ ]', doing: '[/]', done: '[x]' }
 const nextLabel = computed(() => ({ todo: '开始', doing: '完成', done: '重新打开' } as Record<string, string>)[nextOf(props.task.status)])
+const searchHint = computed(() => {
+  const q = board.search.trim().toLocaleLowerCase()
+  if (!q) return ''
+  if (props.task.description.toLocaleLowerCase().includes(q)) return '命中说明'
+  if (props.task.subtasks.some((s) => s.title.toLocaleLowerCase().includes(q))) return '命中子步骤'
+  return ''
+})
 
 function pickStatus(status: Status) {
   statusMenu.value = false
@@ -87,7 +96,15 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
       <button class="st-btn" :class="task.status" :title="`${statusLabel(task.status)}（点击切换状态）`" @click.stop="statusMenu = !statusMenu">
         <StatusGlyph :status="task.status" />
       </button>
-      <div class="card-title"><span>{{ task.title }}</span></div>
+      <div class="card-title"><span><HighlightText :text="task.title" :query="board.search" /></span></div>
+      <button
+        v-if="task.status !== 'done'"
+        class="focus-star"
+        :class="{ active: board.prefs.focusTaskId === task.id }"
+        :title="board.prefs.focusTaskId === task.id ? '取消今日焦点' : '设为今日焦点'"
+        :aria-label="board.prefs.focusTaskId === task.id ? '取消今日焦点' : '设为今日焦点'"
+        @click.stop="toggleTodayFocus(task)"
+      >{{ board.prefs.focusTaskId === task.id ? '★' : '☆' }}</button>
       <div v-if="statusMenu" class="pop status-menu" role="menu" @click.stop>
         <div class="pop-title">改为</div>
         <button
@@ -107,6 +124,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
     <div class="card-meta">
       <span v-if="showProject" class="chip"><i :style="{ background: projectColor(task.projectId) }"></i>{{ projectName(task.projectId) }}</span>
       <span v-if="task.group" class="chip">{{ task.group }}</span>
+      <span v-if="searchHint" class="chip hit-chip">{{ searchHint }}</span>
       <button
         v-if="task.subtasks.length"
         class="subp"
@@ -142,7 +160,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
         @keydown.space.prevent="toggleSubtask(task, sub)"
       >
         <span class="cbx">✓</span>
-        <span class="ct">{{ sub.title }}</span>
+        <span class="ct"><HighlightText :text="sub.title" :query="board.search" /></span>
       </div>
     </div>
   </div>

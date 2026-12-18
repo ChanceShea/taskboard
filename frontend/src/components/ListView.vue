@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Status, Task } from '@/api/backend'
+import HighlightText from './HighlightText.vue'
 import {
   applyStatus,
   board,
@@ -57,7 +58,7 @@ function changeStatus(task: Task, event: Event) {
               <option v-for="s in statuses" :key="s" :value="s">{{ glyph[s] }} {{ statusLabel(s) }}</option>
             </select>
           </td>
-          <td class="lt">{{ task.title }}</td>
+          <td class="lt"><HighlightText :text="task.title" :query="board.search" /></td>
           <td v-if="showProject">
             <span class="chip"><i :style="{ background: projectColor(task.projectId) }"></i>{{ projectName(task.projectId) }}</span>
           </td>

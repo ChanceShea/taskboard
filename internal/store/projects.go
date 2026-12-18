@@ -18,7 +18,7 @@ func (s *Store) ListProjects() ([]model.Project, error) {
 }
 
 func listProjects(ctx context.Context, q dbtx) ([]model.Project, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id,name,color,archived,sort,created_at,updated_at
+	rows, err := q.QueryContext(ctx, `SELECT id,name,color,icon,archived,sort,created_at,updated_at
 		FROM projects ORDER BY created_at ASC, id ASC`)
 	if err != nil {
 		return nil, err
@@ -27,7 +27,7 @@ func listProjects(ctx context.Context, q dbtx) ([]model.Project, error) {
 	for rows.Next() {
 		var p model.Project
 		var archived int
-		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &archived, &p.Sort, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &p.Icon, &archived, &p.Sort, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -73,8 +73,8 @@ func listProjects(ctx context.Context, q dbtx) ([]model.Project, error) {
 func getProject(ctx context.Context, q dbtx, id int64) (model.Project, error) {
 	var p model.Project
 	var archived int
-	err := q.QueryRowContext(ctx, `SELECT id,name,color,archived,sort,created_at,updated_at FROM projects WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.Color, &archived, &p.Sort, &p.CreatedAt, &p.UpdatedAt)
+	err := q.QueryRowContext(ctx, `SELECT id,name,color,icon,archived,sort,created_at,updated_at FROM projects WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.Color, &p.Icon, &archived, &p.Sort, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, model.NotFound("项目")
 	}
@@ -116,8 +116,8 @@ func (s *Store) CreateProject(name string) (model.Project, error) {
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort),0)+1 FROM projects`).Scan(&sort); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,archived,sort,created_at,updated_at)
-			VALUES(?,?,?,0,?,?,?)`, name, model.Normalize(name), color, sort, now, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO projects(name,name_key,color,icon,archived,sort,created_at,updated_at)
+			VALUES(?,?,?,'📌',0,?,?,?)`, name, model.Normalize(name), color, sort, now, now)
 		if err != nil {
 			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 				return model.ErrNameConflict
@@ -132,7 +132,7 @@ func (s *Store) CreateProject(name string) (model.Project, error) {
 			model.ColorSeqMetaKey, strconv.FormatInt(seq+1, 10)); err != nil {
 			return err
 		}
-		created = model.Project{ID: id, Name: name, Color: color, Sort: sort, CreatedAt: now, UpdatedAt: now}
+		created = model.Project{ID: id, Name: name, Color: color, Icon: "📌", Sort: sort, CreatedAt: now, UpdatedAt: now}
 		return nil
 	})
 	return created, err
@@ -177,6 +177,27 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// SetProjectIcon sets or clears a short emoji/icon shown beside the project.
+func (s *Store) SetProjectIcon(id int64, icon string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	icon = strings.TrimSpace(icon)
+	if utf8.RuneCountInString(icon) > 8 {
+		return model.FieldError("icon_too_long", "icon", "项目图标不能超过 8 个字符")
+	}
+	ctx := context.Background()
+	return withTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE projects SET icon=?,updated_at=? WHERE id=?`, icon, s.nowMS(), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return model.NotFound("项目")
+		}
+		return nil
+	})
 }
 
 func (s *Store) SetProjectArchived(id int64, archived bool) error {

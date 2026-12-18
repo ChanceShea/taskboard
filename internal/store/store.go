@@ -16,7 +16,7 @@ import (
 	"taskboard/internal/model"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 type dbtx interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -87,6 +87,12 @@ func (s *Store) ensureSchema() error {
 	if err != nil {
 		return err
 	}
+	if version == "1" {
+		if err := s.migrateV1ToV2(ctx); err != nil {
+			return fmt.Errorf("migrate database to v2: %w", err)
+		}
+		version = "2"
+	}
 	if version != fmt.Sprint(schemaVersion) {
 		return fmt.Errorf("unsupported schema_version %q (this version supports %d)", version, schemaVersion)
 	}
@@ -109,6 +115,7 @@ func (s *Store) createSchema(ctx context.Context) error {
 			name TEXT NOT NULL,
 			name_key TEXT NOT NULL,
 			color TEXT NOT NULL,
+			icon TEXT NOT NULL DEFAULT '',
 			archived INTEGER NOT NULL DEFAULT 0,
 			sort INTEGER NOT NULL,
 			created_at INTEGER NOT NULL,
@@ -151,8 +158,37 @@ func (s *Store) createSchema(ctx context.Context) error {
 			return fmt.Errorf("create schema: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES('schema_version',?),('project_color_seq','0'),('last_auto_backup','')`, schemaVersion); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES
+		('schema_version',?),('project_color_seq','0'),('last_auto_backup',''),
+		('demo_seeded','0'),('theme','paper'),('sound_enabled','0'),('onboarding_done','0')`, schemaVersion); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateV1ToV2(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN icon TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE meta SET value='2' WHERE key='schema_version'`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO meta(key,value) VALUES
+		('theme','paper'),('sound_enabled','0'),('onboarding_done','0')`); err != nil {
+		return err
+	}
+	// Existing prototype demo projects receive their matching icons once.
+	for name, icon := range map[string]string{
+		"任务看板开发": "🧭", "官网改版": "🌐", "个人事务": "🌿", "去年的旧项目": "🗂️",
+	} {
+		if _, err := tx.ExecContext(ctx, `UPDATE projects SET icon=? WHERE name=? AND icon='' AND EXISTS(SELECT 1 FROM meta WHERE key='demo_seeded' AND value='1')`, icon, name); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
