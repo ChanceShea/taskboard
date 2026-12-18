@@ -5,6 +5,7 @@ import { board, projectName } from '@/stores/board'
 import { animateModalOut } from '@/motion/boardMotion'
 import { reportError, toast } from '@/stores/ui'
 import { renderRecapImage } from '@/utils/recapImage'
+import { focusState, formatDuration } from '@/stores/focus'
 
 const emit = defineEmits<{ close: [] }>()
 const closing = ref(false)
@@ -102,7 +103,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           <div>
             <div class="recap-eyebrow">这一周，你完成了</div>
             <div class="recap-total"><b>{{ completed.length }}</b><span>件任务</span></div>
-            <div class="recap-today">其中今天完成 {{ todayDone }} 件</div>
+            <div class="recap-today">其中今天完成 {{ todayDone }} 件 · 本周专注 {{ formatDuration(focusState.stats.weekSeconds) }}</div>
           </div>
           <div class="recap-seal"><span>本周完成</span><small>{{ dateCode }}</small></div>
         </div>

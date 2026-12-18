@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { board, clearTodayFocus, focusedTask, openTask, projectColor, projectName } from '@/stores/board'
+import { focusState, startFocus } from '@/stores/focus'
 
 const done = computed(() => focusedTask.value?.status === 'done')
 </script>
@@ -13,6 +14,7 @@ const done = computed(() => focusedTask.value?.status === 'done')
     <span v-if="done" class="focus-complete">✓ 今天把它完成了</span>
     <template v-else>
       <span v-if="focusedTask.status === 'doing'" class="focus-doing">正在进行</span>
+      <button class="btn sm focus-start" :disabled="!!focusState.active" title="开始 25 分钟专注" @click="startFocus(focusedTask, 25)">▶ 专注 25 分钟</button>
       <button class="link-btn focus-clear" title="取消今日焦点" @click="clearTodayFocus">换一个</button>
     </template>
   </div>
