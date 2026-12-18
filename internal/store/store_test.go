@@ -303,3 +303,71 @@ func TestValidationAndSearchBasics(t *testing.T) {
 		t.Fatalf("expected field error, got %v", err)
 	}
 }
+
+func TestPrototypeDemoSeed(t *testing.T) {
+	s, _ := newTestStore(t)
+	seeded, err := s.SeedDemoIfNeeded()
+	if err != nil || !seeded {
+		t.Fatalf("seed result=%v err=%v", seeded, err)
+	}
+	projects, _ := s.ListProjects()
+	if len(projects) != 4 {
+		t.Fatalf("projects=%d", len(projects))
+	}
+	byName := map[string]model.Project{}
+	activeOrder := make([]string, 0)
+	for _, p := range projects {
+		byName[p.Name] = p
+		if !p.Archived {
+			activeOrder = append(activeOrder, p.Name)
+		}
+	}
+	if p := byName["任务看板开发"]; p.Counts.Todo != 4 || p.Counts.Doing != 2 || p.Counts.Done != 3 {
+		t.Fatalf("任务看板开发 = %+v", p)
+	}
+	if p := byName["官网改版"]; p.Counts.Todo != 2 || p.Counts.Doing != 1 || p.Counts.Done != 1 {
+		t.Fatalf("官网改版 = %+v", p.Counts)
+	}
+	if len(activeOrder) != 3 || activeOrder[0] != "任务看板开发" || activeOrder[1] != "官网改版" || activeOrder[2] != "个人事务" {
+		t.Fatalf("active project order = %v", activeOrder)
+	}
+	if p := byName["去年的旧项目"]; !p.Archived {
+		t.Fatalf("archived demo project = %+v", p)
+	}
+	tasks, _ := s.ListTasks(0)
+	counts := model.Counts{}
+	for _, task := range tasks {
+		counts.Todo += map[bool]int{true: 1}[task.Status == model.StatusTodo]
+		counts.Doing += map[bool]int{true: 1}[task.Status == model.StatusDoing]
+		counts.Done += map[bool]int{true: 1}[task.Status == model.StatusDone]
+		if task.Title == "md 解析器" {
+			if task.SourceType != model.SourceImport || task.SourceFile != "需求清单.md" || len(task.Subtasks) != 5 {
+				t.Fatalf("seeded import task = %+v", task)
+			}
+		}
+	}
+	if len(tasks) != 16 || counts.Todo != 7 || counts.Doing != 4 || counts.Done != 5 {
+		t.Fatalf("active tasks=%d counts=%+v", len(tasks), counts)
+	}
+	again, err := s.SeedDemoIfNeeded()
+	if err != nil || again {
+		t.Fatalf("second seed=%v err=%v", again, err)
+	}
+	projects2, _ := s.ListProjects()
+	if len(projects2) != 4 {
+		t.Fatalf("seed duplicated projects: %d", len(projects2))
+	}
+
+	// A database that already has user projects must never be mixed with demo data.
+	other, _ := newTestStore(t)
+	if _, err := other.CreateProject("已有项目"); err != nil {
+		t.Fatal(err)
+	}
+	if seeded, err := other.SeedDemoIfNeeded(); err != nil || seeded {
+		t.Fatalf("non-empty store should not seed: %v %v", seeded, err)
+	}
+	otherProjects, _ := other.ListProjects()
+	if len(otherProjects) != 1 {
+		t.Fatalf("non-empty store changed: %d", len(otherProjects))
+	}
+}

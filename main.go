@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	windowsoptions "github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"taskboard/internal/store"
 )
@@ -48,12 +49,25 @@ func main() {
 		showError("无法打开任务数据：\n" + err.Error())
 		os.Exit(1)
 	}
+	if _, err := st.SeedDemoIfNeeded(); err != nil {
+		showError("无法初始化示例工作区：\n" + err.Error())
+		_ = st.Close()
+		os.Exit(1)
+	}
 	warning := ""
 	if _, err := st.AutoBackupIfNeeded(); err != nil {
 		warning = "今天的自动备份没有成功：" + err.Error() + "。当前数据仍可使用，请稍后在「数据与备份」中重试。"
 		log.Println(warning)
 	}
 	app := NewApp(st, warning)
+	winOptions := &windowsoptions.Options{}
+	if dir := os.Getenv("TASKBOARD_WEBVIEW_DIR"); dir != "" {
+		winOptions.WebviewUserDataPath = dir
+	} else if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		// Keep the runtime cache separate from the green data folder, under a
+		// stable ASCII path that is independent of the exe's display name.
+		winOptions.WebviewUserDataPath = filepath.Join(local, "Taskboard", "WebView2")
+	}
 	err = wails.Run(&options.App{
 		Title:            "任务看板",
 		Width:            1280,
@@ -73,6 +87,7 @@ func main() {
 				app.showWindow()
 			},
 		},
+		Windows: winOptions,
 	})
 	if err != nil {
 		showError(fmt.Sprintf("任务看板启动失败：\n%v", err))

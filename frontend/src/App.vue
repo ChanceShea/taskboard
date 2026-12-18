@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="tb-right">
               <div class="search" :class="{ has: !!board.search }">
-                <span aria-hidden="true">⌕</span>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
                 <input v-model="board.search" placeholder="搜索标题、说明、子步骤" aria-label="搜索任务" />
                 <button v-if="board.search" class="clear" title="清除搜索" @click="board.search = ''">✕</button>
               </div>

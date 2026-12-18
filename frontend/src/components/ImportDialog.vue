@@ -333,6 +333,7 @@ onBeforeUnmount(() => {
       <div v-if="step === 'pick'" class="modal-body pick">
         <label class="dropzone">
           <input type="file" accept=".md,.markdown" multiple hidden @change="onPick" />
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M8 10V2.5M4.8 5.5L8 2.3l3.2 3.2" /><path d="M2.5 10v3h11v-3" /></svg>
           <div class="dz-main">把 .md 文件拖到这里，或 <span class="link">选择文件</span></div>
           <div class="dz-sub">可以一次选多个；支持 .md、.markdown，单个不超过 2 MB</div>
         </label>
@@ -347,7 +348,7 @@ onBeforeUnmount(() => {
 - [ ] 待办的任务
 - [/] 进行中的任务
 - [x] 已完成的任务
-  - [ ] 子步骤（缩进一层）》</pre>
+  - [ ] 子步骤（缩进一层）</pre>
           </div>
           <div>
             <h4>识别规则</h4>

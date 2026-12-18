@@ -80,7 +80,9 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
         {{ task.subtasks.filter((s) => s.done).length }}/{{ task.subtasks.length }}
         <span class="caret">{{ expanded ? '▲' : '▼' }}</span>
       </button>
-      <span v-if="task.description" class="ic" title="有说明" aria-label="有说明">≡</span>
+      <span v-if="task.description" class="ic" title="有说明" aria-label="有说明">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.3"><path d="M1.5 3h9M1.5 6h9M1.5 9h6" /></svg>
+      </span>
       <span v-if="task.sourceType === 'import'" class="ic md" :title="`导入自 ${task.sourceFile}`">md</span>
       <span v-if="task.status === 'done'" class="when">{{ relativeCompleted(task.completedAt) }}完成</span>
       <button class="quick" :class="`q-${nextOf(task.status)}`" :title="`改为「${statusLabel(nextOf(task.status))}」`" @click.stop="quickNext(task)">{{ nextLabel }}</button>

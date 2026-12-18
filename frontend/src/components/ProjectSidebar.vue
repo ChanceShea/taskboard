@@ -125,7 +125,7 @@ defineExpose({ startAdd })
     <div class="side-head">项目</div>
     <nav class="plist" aria-label="项目列表">
       <div class="pitem" :class="{ active: board.currentProjectId === 0 }" @click="selectProject(0)">
-        <span class="ic" aria-hidden="true">▦</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1.2" /><rect x="9" y="2" width="5" height="5" rx="1.2" /><rect x="2" y="9" width="5" height="5" rx="1.2" /><rect x="9" y="9" width="5" height="5" rx="1.2" /></svg>
         <span class="pname">全部项目</span>
         <span class="pcount">
           <span v-if="allCounts().todo" class="cnt todo" title="待办">{{ allCounts().todo }}</span>
@@ -162,7 +162,9 @@ defineExpose({ startAdd })
             <span v-if="p.counts.todo" class="cnt todo" title="待办">{{ p.counts.todo }}</span>
             <span v-if="p.counts.doing" class="cnt doing" title="进行中">{{ p.counts.doing }}</span>
           </span>
-          <button class="pmore" title="项目菜单" aria-label="项目菜单" @click.stop="menuId = menuId === p.id ? null : p.id">⋯</button>
+          <button class="pmore" title="项目菜单" aria-label="项目菜单" @click.stop="menuId = menuId === p.id ? null : p.id">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
+          </button>
           <div v-if="menuId === p.id" class="pop project-menu" @click.stop>
             <button class="mi" @click="startRename(p)">重命名</button>
             <div class="pop-title">颜色</div>
@@ -212,7 +214,7 @@ defineExpose({ startAdd })
 
     <div class="side-foot">
       <button class="side-data" @click="$emit('data')">
-        <span aria-hidden="true">▤</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="3.5" rx="5" ry="2" /><path d="M3 3.5v9c0 1.1 2.2 2 5 2s5-.9 5-2v-9M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></svg>
         <span>数据与备份</span>
       </button>
     </div>

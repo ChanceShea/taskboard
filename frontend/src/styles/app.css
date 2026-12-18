@@ -58,17 +58,17 @@ button:disabled {
 }
 
 .board {
-  gap: 16px;
-  padding: 0 22px 18px;
+  gap: 22px;
+  padding: 0 26px 20px;
 }
 
 .col {
-  min-width: 0;
-  max-width: none;
+  min-width: clamp(0px, 21vw, 270px);
+  max-width: 430px;
 }
 
 .list-wrap {
-  padding: 0 22px 18px;
+  padding: 0 26px 20px;
 }
 
 .tlist {
@@ -209,10 +209,6 @@ button:disabled {
   left: 22px;
   top: 34px;
   z-index: 25;
-}
-
-.card.done .card-title span {
-  background: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
