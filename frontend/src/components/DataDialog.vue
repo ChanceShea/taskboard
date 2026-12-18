@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, errorText, type Backup, type DataInfo } from '@/api/backend'
 import { confirmAction, reportError, toast } from '@/stores/ui'
 import { animateModalOut } from '@/motion/boardMotion'
+import { activeProjects } from '@/stores/board'
 
 const props = defineProps<{ info: DataInfo }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
@@ -11,6 +12,8 @@ const backups = ref<Backup[]>([])
 const selected = ref('')
 const busy = ref(false)
 const closing = ref(false)
+const exportProjectId = ref(0)
+const exporting = ref('')
 
 function format(ts: number): string {
   if (!ts) return '—'
@@ -95,6 +98,19 @@ async function restoreSelected() {
   }
 }
 
+async function exportData(format: 'md' | 'csv' | 'json') {
+  if (exporting.value) return
+  exporting.value = format
+  try {
+    const path = await api.ExportData(format, exportProjectId.value)
+    if (path) toast('导出成功，文件已保存')
+  } catch (error) {
+    reportError(error, '导出失败')
+  } finally {
+    exporting.value = ''
+  }
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   event.stopPropagation()
@@ -135,6 +151,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           </label>
         </div>
         <div class="modal-note">每天第一次打开时自动备份，自动备份保留最近 10 份；手动备份与恢复前备份不会自动删除。</div>
+        <div class="export-box">
+          <div class="export-head">
+            <div>
+              <b>导出任务</b>
+              <small>把数据带走或留档；Markdown 可保留分组、状态、优先级、期限、子步骤和说明。</small>
+            </div>
+            <select v-model.number="exportProjectId" aria-label="导出范围">
+              <option :value="0">全部未归档项目</option>
+              <option v-for="p in activeProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+          </div>
+          <div class="export-buttons">
+            <button class="btn sm" :disabled="!!exporting" @click="exportData('md')">Markdown</button>
+            <button class="btn sm" :disabled="!!exporting" @click="exportData('csv')">CSV 表格</button>
+            <button class="btn sm" :disabled="!!exporting" @click="exportData('json')">JSON 备份</button>
+          </div>
+        </div>
       </div>
       <div class="modal-foot">
         <span class="foot-sum">{{ busy ? '正在处理，请稍候…' : '恢复前会先校验所选备份并备份当前数据' }}</span>
