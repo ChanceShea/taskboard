@@ -199,11 +199,6 @@ button:disabled {
   min-width: 0;
 }
 
-.pitem.active {
-  background: var(--card);
-  box-shadow: inset 3px 0 0 var(--ink), 0 0 0 1px var(--rule);
-}
-
 .status-menu {
   position: absolute;
   left: 22px;

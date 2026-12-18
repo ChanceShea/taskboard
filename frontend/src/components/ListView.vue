@@ -31,7 +31,7 @@ function changeStatus(task: Task, event: Event) {
     <button class="link-btn" @click="emit('clearFilter')">清除筛选</button>
   </div>
   <div v-if="!tasks.length && !hasFilter" class="list-empty">还没有任务。</div>
-  <div v-if="tasks.length" class="list-wrap">
+  <div v-if="tasks.length" class="list-wrap enter">
     <table class="tlist">
       <thead>
         <tr>
@@ -45,7 +45,7 @@ function changeStatus(task: Task, event: Event) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="task in tasks" :key="task.id" :class="{ sel: board.openTaskId === task.id }" @click="openTask(task.id)">
+        <tr v-for="(task, index) in tasks" :key="task.id" :class="{ sel: board.openTaskId === task.id }" :style="{ '--i': index }" @click="openTask(task.id)">
           <td @click.stop>
             <select
               class="list-status-select"

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Status, Task } from '@/api/backend'
 import StatusGlyph from './StatusGlyph.vue'
+import { motionOK } from '@/motion/boardMotion'
 import {
   applyStatus,
   board,
@@ -19,6 +20,7 @@ const props = defineProps<{ task: Task; showProject: boolean }>()
 
 const expanded = ref(false)
 const statusMenu = ref(false)
+const root = ref<HTMLElement | null>(null)
 const glyph: Record<string, string> = { todo: '[ ]', doing: '[/]', done: '[x]' }
 const nextLabel = computed(() => ({ todo: '开始', doing: '完成', done: '重新打开' } as Record<string, string>)[nextOf(props.task.status)])
 
@@ -30,12 +32,51 @@ function pickStatus(status: Status) {
 function closeMenu() {
   statusMenu.value = false
 }
+
+async function toggleExpanded() {
+  if (!motionOK()) {
+    expanded.value = !expanded.value
+    return
+  }
+  const el = root.value?.querySelector<HTMLElement>('.card-subs')
+  if (expanded.value && el) {
+    el.style.overflow = 'hidden'
+    const animation = el.animate(
+      [
+        { height: `${el.offsetHeight}px`, opacity: 1 },
+        { height: '0px', paddingTop: '0px', marginTop: '0px', opacity: 0 },
+      ],
+      { duration: 180, easing: 'ease-in', fill: 'forwards' },
+    )
+    animation.onfinish = () => {
+      expanded.value = false
+    }
+    return
+  }
+  expanded.value = true
+  await nextTick()
+  const opened = root.value?.querySelector<HTMLElement>('.card-subs')
+  if (opened) {
+    opened.style.overflow = 'hidden'
+    const animation = opened.animate(
+      [
+        { height: '0px', paddingTop: '0px', marginTop: '0px', opacity: 0 },
+        { height: `${opened.scrollHeight}px`, opacity: 1 },
+      ],
+      { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+    animation.onfinish = () => {
+      opened.style.overflow = ''
+    }
+  }
+}
 onMounted(() => document.addEventListener('click', closeMenu))
 onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 </script>
 
 <template>
   <div
+    ref="root"
     class="card"
     :class="[task.status, { sel: board.openTaskId === task.id }]"
     :data-task-id="task.id"
@@ -71,7 +112,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
         class="subp"
         :class="{ all: task.subtasks.every((s) => s.done) }"
         :title="expanded ? '收起' : '展开子步骤，可直接勾选'"
-        @click.stop="expanded = !expanded"
+        @click.stop="toggleExpanded"
       >
         <span v-if="task.subtasks.length <= 12" class="ticks">
           <i v-for="s in task.subtasks" :key="s.id" :class="{ on: s.done }"></i>
@@ -91,6 +132,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
       <div
         v-for="sub in task.subtasks"
         :key="sub.id"
+        :data-sub-id="sub.id"
         class="csub"
         :class="{ done: sub.done }"
         role="checkbox"

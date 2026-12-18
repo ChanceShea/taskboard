@@ -1,6 +1,14 @@
 import { computed, reactive } from 'vue'
 import { api, errorText, type Project, type Status, type Subtask, type Task, type TaskPatch } from '@/api/backend'
 import { invalidateUndo, reportError, showUndo, toast, confirmAction } from './ui'
+import {
+  animateDrawerOut,
+  captureBoardMotion,
+  captureExitGhost,
+  playBoardTransition,
+  pulseSubtask,
+  type RectLike,
+} from '@/motion/boardMotion'
 
 export interface ToastLike {
   id: number
@@ -113,10 +121,12 @@ export function projectColor(id: number): string {
 export async function selectProject(id: number) {
   if (id !== board.currentProjectId) {
     if (board.openTaskId != null && !(await flushPending())) return
+    const before = captureBoardMotion()
     board.currentProjectId = id
     board.group = ''
     board.search = ''
     if (board.openTaskId != null) board.openTaskId = null
+    await playBoardTransition(before, { mode: 'project' })
   }
 }
 
@@ -129,6 +139,7 @@ export async function openTask(id: number) {
 export async function closeTask() {
   if (board.openTaskId == null) return
   if (!(await flushPending())) return
+  await animateDrawerOut()
   board.openTaskId = null
 }
 
@@ -195,9 +206,11 @@ export async function deleteProject(id: number, name: string, count: number): Pr
 }
 
 export async function createTask(input: { projectId: number; title: string; group: string }): Promise<Task | null> {
+  const before = captureBoardMotion()
   try {
     const task = await api.CreateTask(input as never)
     await reload({ silent: true })
+    await playBoardTransition(before, { mode: 'add' })
     return task
   } catch (error) {
     reportError(error)
@@ -206,11 +219,14 @@ export async function createTask(input: { projectId: number; title: string; grou
 }
 
 export async function deleteTask(id: number): Promise<boolean> {
+  const before = captureBoardMotion()
+  const ghost = captureExitGhost(id)
   try {
     await api.DeleteTask(id)
     board.openTaskId = null
     invalidateUndo(id)
     await reload({ silent: true })
+    await playBoardTransition(before, { mode: 'delete', exitGhost: ghost })
     toast('已删除任务')
     return true
   } catch (error) {
@@ -227,16 +243,32 @@ export function nextOf(status: Status): Status {
 
 export async function applyStatus(task: Task, status: Status): Promise<boolean> {
   if (task.status === status) return true
+  const before = captureBoardMotion()
   try {
     const result = await api.SetStatus(task.id, status)
     invalidateUndo(task.id)
     await reload({ silent: true })
+    await playBoardTransition(before, {
+      mode: 'status',
+      movedId: task.id,
+      fromStatus: task.status,
+      toStatus: status,
+      animateStatus: true,
+    })
     if (result.undoToken) {
       const title = task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title
       showUndo(`「${title}」改为${statusLabel(status)}`, task.id, async () => {
         try {
+          const undoBefore = captureBoardMotion()
           await api.UndoStatus(result.undoToken)
           await reload({ silent: true })
+          await playBoardTransition(undoBefore, {
+            mode: 'status',
+            movedId: task.id,
+            fromStatus: status,
+            toStatus: task.status,
+            animateStatus: true,
+          })
           toast('已撤销')
         } catch (error) {
           invalidateUndo(task.id)
@@ -255,14 +287,23 @@ export async function quickNext(task: Task): Promise<void> {
   await applyStatus(task, nextOf(task.status))
 }
 
-export async function moveTask(id: number, status: Status, beforeId: number): Promise<void> {
+export async function moveTask(id: number, status: Status, beforeId: number, releaseRect?: RectLike): Promise<void> {
   const old = board.tasks.find((t) => t.id === id)
   if (!old) return
   if (old.status === 'done' && status === 'done') return
+  const before = captureBoardMotion()
   try {
     invalidateUndo(id)
     await api.MoveTask(id, status, beforeId)
     await reload({ silent: true })
+    await playBoardTransition(before, {
+      mode: 'drag',
+      movedId: id,
+      fromStatus: old.status,
+      toStatus: status,
+      animateStatus: old.status !== status,
+      releaseRect,
+    })
     if (status === 'done' && old.status !== 'done') {
       const title = old.title.length > 20 ? `${old.title.slice(0, 20)}…` : old.title
       toast(`「${title}」已完成`)
@@ -313,6 +354,7 @@ export async function toggleSubtask(task: Task, sub: Subtask): Promise<void> {
     invalidateUndo(task.id)
     await api.UpdateSubtask(sub.id, sub.title, nextDone)
     await reload({ silent: true })
+    pulseSubtask(task.id, sub.id)
     const latest = board.tasks.find((t) => t.id === task.id) ?? task
     if (nextDone && latest.subtasks.length > 0 && latest.subtasks.every((s) => s.done) && latest.status !== 'done') {
       toast('子步骤都做完了', {

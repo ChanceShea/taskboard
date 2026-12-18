@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import type { Status, Task } from '@/api/backend'
 import TaskCard from './TaskCard.vue'
+import AnimatedCount from './AnimatedCount.vue'
 import { activeProjects, board, closeTask, createTask, moveTask } from '@/stores/board'
 
 const props = defineProps<{ tasks: Task[]; showProject: boolean; hasFilter: boolean }>()
@@ -20,6 +21,8 @@ const newTaskInput = ref<HTMLTextAreaElement | null>(null)
 const showOlder = ref(false)
 const dragId = ref<number | null>(null)
 const dragOver = ref<Status | null>(null)
+const dropHint = ref<{ status: Status; beforeId: number } | null>(null)
+let dragOffset = { x: 0, y: 0 }
 
 const columns = computed(() => {
   const now = Date.now()
@@ -89,6 +92,9 @@ function onTaskKeydown(event: KeyboardEvent) {
 function onDragStart(event: DragEvent, task: Task) {
   if (!event.dataTransfer) return
   dragId.value = task.id
+  const el = event.currentTarget as HTMLElement
+  const rect = el.getBoundingClientRect()
+  dragOffset = { x: event.clientX - rect.left, y: event.clientY - rect.top }
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', String(task.id))
 }
@@ -96,6 +102,7 @@ function onDragStart(event: DragEvent, task: Task) {
 function onDragEnd() {
   dragId.value = null
   dragOver.value = null
+  dropHint.value = null
 }
 
 function onDragOver(event: DragEvent, status: Status) {
@@ -103,6 +110,14 @@ function onDragOver(event: DragEvent, status: Status) {
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   dragOver.value = status
+  dropHint.value = status === 'done' ? null : { status, beforeId: beforeIdAt(event, status) }
+}
+
+function onDragLeave(event: DragEvent, status: Status) {
+  const column = event.currentTarget as HTMLElement
+  if (event.relatedTarget && column.contains(event.relatedTarget as Node)) return
+  if (dragOver.value === status) dragOver.value = null
+  if (dropHint.value?.status === status) dropHint.value = null
 }
 
 function beforeIdAt(event: DragEvent, status: Status): number {
@@ -122,9 +137,11 @@ async function onDrop(event: DragEvent, status: Status) {
   event.preventDefault()
   const id = dragId.value
   const beforeId = beforeIdAt(event, status)
+  const releaseRect = { left: event.clientX - dragOffset.x, top: event.clientY - dragOffset.y, width: 0, height: 0 }
   dragId.value = null
   dragOver.value = null
-  await moveTask(id, status, beforeId)
+  dropHint.value = null
+  await moveTask(id, status, beforeId, releaseRect)
 }
 </script>
 
@@ -141,23 +158,25 @@ async function onDrop(event: DragEvent, status: Status) {
       :class="[`col-${s.key}`, { over: dragOver === s.key }]"
       :data-status="s.key"
       @dragover="onDragOver($event, s.key)"
-      @dragleave.self="dragOver = null"
+      @dragleave="onDragLeave($event, s.key)"
       @drop="onDrop($event, s.key)"
     >
       <header class="col-head">
         <code class="md-glyph">{{ s.glyph }}</code>
         <span class="col-name">{{ s.label }}</span>
-        <span class="col-count">{{ columns[s.key].total }}</span>
+        <AnimatedCount class="col-count" :value="columns[s.key].total" />
       </header>
       <div class="col-body" @click.self="closeTask()">
-        <TaskCard
-          v-for="task in columns[s.key].visible"
-          :key="task.id"
-          :task="task"
-          :show-project="showProject"
-          @dragstart="onDragStart($event, task)"
-          @dragend="onDragEnd"
-        />
+        <template v-for="task in columns[s.key].visible" :key="task.id">
+          <div v-if="dropHint && dropHint.status === s.key && dropHint.beforeId === task.id" class="ph" aria-hidden="true"></div>
+          <TaskCard
+            :task="task"
+            :show-project="showProject"
+            @dragstart="onDragStart($event, task)"
+            @dragend="onDragEnd"
+          />
+        </template>
+        <div v-if="dropHint && dropHint.status === s.key && dropHint.beforeId === 0" class="ph" aria-hidden="true"></div>
         <div v-if="!columns[s.key].total && !hasFilter" class="col-empty">{{ emptyMessages[s.key] }}</div>
         <template v-if="s.key === 'done'">
           <button v-if="columns.done.older.length" class="older-toggle" @click="showOlder = !showOlder">

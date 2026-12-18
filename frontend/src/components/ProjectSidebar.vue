@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Project } from '@/api/backend'
+import AnimatedCount from './AnimatedCount.vue'
+import { motionOK } from '@/motion/boardMotion'
 import {
   activeProjects,
   archiveProject,
@@ -23,6 +25,9 @@ const renameName = ref('')
 const menuId = ref<number | null>(null)
 const archivedOpen = ref(false)
 const savingProject = ref(false)
+const plist = ref<HTMLElement | null>(null)
+const indicator = ref<HTMLElement | null>(null)
+let lastIndicatorTop: number | null = null
 
 const palette = ['#3B5BA9', '#7A5BA6', '#2A7F9E', '#B0702E', '#B4466A', '#6E7B2F']
 
@@ -115,7 +120,48 @@ async function remove(p: Project) {
 function onDocumentClick() {
   menuId.value = null
 }
-onMounted(() => document.addEventListener('click', onDocumentClick))
+function placeIndicator(animate = true) {
+  const nav = plist.value
+  const ind = indicator.value
+  if (!nav || !ind) return
+  const active = nav.querySelector<HTMLElement>('.pitem.active')
+  if (!active) {
+    ind.style.display = 'none'
+    lastIndicatorTop = null
+    return
+  }
+  const top = active.offsetTop
+  const previous = lastIndicatorTop
+  ind.style.display = 'block'
+  ind.style.height = `${active.offsetHeight}px`
+  ind.style.transform = `translateY(${top}px)`
+  if (animate && previous != null && previous !== top && motionOK()) {
+    ind.animate([{ transform: `translateY(${previous}px)` }, { transform: `translateY(${top}px)` }], {
+      duration: 280,
+      easing: 'cubic-bezier(.2,.8,.2,1)',
+    })
+  }
+  lastIndicatorTop = top
+}
+
+watch(
+  () => board.currentProjectId,
+  async () => {
+    await nextTick()
+    placeIndicator(true)
+  },
+)
+watch(
+  () => [board.projects.length, adding.value, editingId.value],
+  async () => {
+    await nextTick()
+    placeIndicator(false)
+  },
+)
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  void nextTick(() => placeIndicator(false))
+})
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 defineExpose({ startAdd })
 </script>
@@ -123,13 +169,14 @@ defineExpose({ startAdd })
 <template>
   <aside id="sidebar">
     <div class="side-head">项目</div>
-    <nav class="plist" aria-label="项目列表">
+    <nav ref="plist" class="plist" aria-label="项目列表">
+      <div ref="indicator" class="side-ind" aria-hidden="true"></div>
       <div class="pitem" :class="{ active: board.currentProjectId === 0 }" @click="selectProject(0)">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1.2" /><rect x="9" y="2" width="5" height="5" rx="1.2" /><rect x="2" y="9" width="5" height="5" rx="1.2" /><rect x="9" y="9" width="5" height="5" rx="1.2" /></svg>
         <span class="pname">全部项目</span>
         <span class="pcount">
-          <span v-if="allCounts().todo" class="cnt todo" title="待办">{{ allCounts().todo }}</span>
-          <span v-if="allCounts().doing" class="cnt doing" title="进行中">{{ allCounts().doing }}</span>
+          <AnimatedCount v-if="allCounts().todo" class="cnt todo" title="待办" :value="allCounts().todo" />
+          <AnimatedCount v-if="allCounts().doing" class="cnt doing" title="进行中" :value="allCounts().doing" />
         </span>
       </div>
       <template v-for="p in activeProjects" :key="p.id">
@@ -159,8 +206,8 @@ defineExpose({ startAdd })
           <span class="pdot" :style="{ background: p.color }"></span>
           <span class="pname" :title="p.name">{{ p.name }}</span>
           <span class="pcount">
-            <span v-if="p.counts.todo" class="cnt todo" title="待办">{{ p.counts.todo }}</span>
-            <span v-if="p.counts.doing" class="cnt doing" title="进行中">{{ p.counts.doing }}</span>
+            <AnimatedCount v-if="p.counts.todo" class="cnt todo" title="待办" :value="p.counts.todo" />
+            <AnimatedCount v-if="p.counts.doing" class="cnt doing" title="进行中" :value="p.counts.doing" />
           </span>
           <button class="pmore" title="项目菜单" aria-label="项目菜单" @click.stop="menuId = menuId === p.id ? null : p.id">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>

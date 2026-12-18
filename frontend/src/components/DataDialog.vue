@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, errorText, type Backup, type DataInfo } from '@/api/backend'
 import { confirmAction, reportError, toast } from '@/stores/ui'
+import { animateModalOut } from '@/motion/boardMotion'
 
 const props = defineProps<{ info: DataInfo }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
@@ -9,6 +10,7 @@ const emit = defineEmits<{ close: []; restored: [] }>()
 const backups = ref<Backup[]>([])
 const selected = ref('')
 const busy = ref(false)
+const closing = ref(false)
 
 function format(ts: number): string {
   if (!ts) return '—'
@@ -35,6 +37,13 @@ async function loadBackups() {
   } catch (error) {
     reportError(error, '读取备份失败')
   }
+}
+
+async function requestClose() {
+  if (busy.value || closing.value) return
+  closing.value = true
+  await animateModalOut('#data-modal-root', '#data-modal-root .modal.data-panel')
+  emit('close')
 }
 
 async function openFolder() {
@@ -75,6 +84,8 @@ async function restoreSelected() {
     await api.RestoreBackup(target.name)
     toast('恢复完成，界面已重新加载')
     emit('restored')
+    closing.value = true
+    await animateModalOut('#data-modal-root', '#data-modal-root .modal.data-panel')
     emit('close')
   } catch (error) {
     toast(errorText(error))
@@ -84,16 +95,25 @@ async function restoreSelected() {
   }
 }
 
-onMounted(loadBackups)
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  void requestClose()
+}
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown, true)
+  void loadBackups()
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
-  <div>
-    <div class="modal-mask" @click.self="!busy && emit('close')"></div>
+  <div id="data-modal-root">
+    <div class="modal-mask" @click.self="requestClose"></div>
     <div class="modal data-panel enter" role="dialog" aria-modal="true" aria-label="数据与备份">
       <div class="modal-head">
         <h3>数据与备份</h3>
-        <button class="icon-btn" title="关闭" :disabled="busy" @click="emit('close')">✕</button>
+        <button class="icon-btn" title="关闭" :disabled="busy" @click="requestClose">✕</button>
       </div>
       <div class="data-body">
         <div v-if="props.info.warning" class="data-warning" role="alert">{{ props.info.warning }}</div>
@@ -118,7 +138,7 @@ onMounted(loadBackups)
       </div>
       <div class="modal-foot">
         <span class="foot-sum">{{ busy ? '正在处理，请稍候…' : '恢复前会先校验所选备份并备份当前数据' }}</span>
-        <div class="btns"><button class="btn" :disabled="busy" @click="emit('close')">关闭</button></div>
+        <div class="btns"><button class="btn" :disabled="busy" @click="requestClose">关闭</button></div>
       </div>
     </div>
   </div>

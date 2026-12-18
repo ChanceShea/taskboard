@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import { api, type DataInfo, type ImportResult } from '@/api/backend'
 import { toast } from '@/stores/ui'
+import { animateCardsIn, captureBoardMotion, highlightNewCards, playBoardTransition } from '@/motion/boardMotion'
 import {
   activeProjects,
   availableGroups,
@@ -22,6 +23,7 @@ import ListView from '@/components/ListView.vue'
 import ProjectSidebar from '@/components/ProjectSidebar.vue'
 import TaskDrawer from '@/components/TaskDrawer.vue'
 import ToastStack from '@/components/ToastStack.vue'
+import AnimatedCount from '@/components/AnimatedCount.vue'
 
 const sidebar = ref<InstanceType<typeof ProjectSidebar> | null>(null)
 const dataOpen = ref(false)
@@ -30,8 +32,10 @@ const importInitialFiles = ref<File[]>([])
 const dataInfo = ref<DataInfo>({ dataDir: '', databasePath: '', backupDir: '', warning: '' })
 const dropActive = ref(false)
 const closing = ref(false)
+const titleSwap = ref(false)
 let fileDepth = 0
 let offClose: (() => void) | null = null
+let titleSwapTimer: ReturnType<typeof setTimeout> | null = null
 
 const currentProject = computed(() => board.projects.find((p) => p.id === board.currentProjectId && !p.archived) ?? null)
 const hasFilter = computed(() => !!board.search.trim() || !!board.group)
@@ -47,6 +51,7 @@ function closeImport() {
 }
 
 async function onImportApplied(result: ImportResult) {
+  const before = captureBoardMotion()
   const ok = result.files.filter((f) => !f.error && f.project)
   const names = [...new Set(ok.map((f) => f.project))]
   await reload({ silent: true })
@@ -59,12 +64,9 @@ async function onImportApplied(result: ImportResult) {
   board.group = ''
   board.search = ''
   board.view = 'board'
+  await playBoardTransition(before, { mode: 'import' })
   const ids = new Set(result.touchedTaskIds)
-  for (const id of ids) {
-    const el = document.querySelector(`.card[data-task-id="${id}"]`)
-    el?.classList.add('flash')
-  }
-  setTimeout(() => document.querySelectorAll('.card.flash').forEach((el) => el.classList.remove('flash')), 2700)
+  highlightNewCards([...ids], 2700)
 }
 
 function onImportView() {
@@ -120,11 +122,7 @@ function clearFilter() {
 function onGlobalKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if (document.querySelector('.modal.confirm')) return
-  if (dataOpen.value) {
-    dataOpen.value = false
-    return
-  }
-  if (importOpen.value) return
+  if (dataOpen.value || importOpen.value) return
   if (board.openTaskId != null) void closeTask()
 }
 
@@ -136,10 +134,26 @@ async function boot() {
     // reload reports fatal database errors.
   }
   await reload()
+  await animateCardsIn()
   setTimeout(() => {
     board.intro = false
   }, 1800)
 }
+
+watch(
+  () => board.currentProjectId,
+  () => {
+    if (board.intro) return
+    titleSwap.value = false
+    void nextTick(() => {
+      titleSwap.value = true
+    })
+    if (titleSwapTimer) clearTimeout(titleSwapTimer)
+    titleSwapTimer = setTimeout(() => {
+      titleSwap.value = false
+    }, 320)
+  },
+)
 
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
@@ -164,6 +178,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   offClose?.()
+  if (titleSwapTimer) clearTimeout(titleSwapTimer)
 })
 </script>
 
@@ -199,15 +214,15 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <div class="toolbar">
-            <div class="tb-title" :class="{ swap: board.intro }">
+            <div class="tb-title" :class="{ swap: titleSwap }">
               <template v-if="currentProject">
                 <span class="pdot lg" :style="{ background: currentProject.color }"></span>{{ currentProject.name }}
               </template>
               <template v-else>全部项目</template>
               <span class="tb-counts">
-                <span><b>{{ scopeCounts.todo }}</b>待办</span>
-                <span class="dg"><b>{{ scopeCounts.doing }}</b>进行中</span>
-                <span><b>{{ scopeCounts.done }}</b>已完成</span>
+                <span><AnimatedCount :value="scopeCounts.todo" />待办</span>
+                <span class="dg"><AnimatedCount :value="scopeCounts.doing" />进行中</span>
+                <span><AnimatedCount :value="scopeCounts.done" />已完成</span>
               </span>
             </div>
             <div class="tb-right">
@@ -227,19 +242,23 @@ onBeforeUnmount(() => {
               <button class="btn primary" @click="openImport()">导入 md</button>
             </div>
           </div>
-          <BoardView
-            v-if="board.view === 'board'"
-            :tasks="filteredTasks"
-            :show-project="board.currentProjectId === 0"
-            :has-filter="hasFilter"
-            @clear-filter="clearFilter"
-          />
-          <ListView v-else :tasks="filteredTasks" :show-project="board.currentProjectId === 0" :has-filter="hasFilter" @clear-filter="clearFilter" />
+          <div id="content" class="content">
+            <BoardView
+              v-if="board.view === 'board'"
+              :tasks="filteredTasks"
+              :show-project="board.currentProjectId === 0"
+              :has-filter="hasFilter"
+              @clear-filter="clearFilter"
+            />
+            <ListView v-else :tasks="filteredTasks" :show-project="board.currentProjectId === 0" :has-filter="hasFilter" @clear-filter="clearFilter" />
+          </div>
         </template>
       </main>
     </div>
 
-    <TaskDrawer v-if="selectedTask" :task="selectedTask" />
+    <div id="drawer-root">
+      <TaskDrawer v-if="selectedTask" :task="selectedTask" />
+    </div>
     <ImportDialog v-if="importOpen" :initial-files="importInitialFiles" @close="closeImport" @applied="onImportApplied" @view="onImportView" />
     <DataDialog v-if="dataOpen" :info="dataInfo" @close="dataOpen = false" @restored="onDataRestored" />
     <ConfirmDialog />

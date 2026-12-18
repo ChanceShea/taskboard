@@ -33,6 +33,7 @@ const titleInput = ref<HTMLTextAreaElement | null>(null)
 const newSubInput = ref<HTMLInputElement | null>(null)
 const savedState = ref<'idle' | 'saved' | 'error'>('idle')
 const saveError = ref('')
+const swapping = ref(false)
 
 let activeId = props.task.id
 let dirty: TaskPatch = {}
@@ -40,6 +41,8 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let maxTimer: ReturnType<typeof setTimeout> | null = null
 let savedTimer: ReturnType<typeof setTimeout> | null = null
 let inflight: Promise<boolean> | null = null
+let swapTimer: ReturnType<typeof setTimeout> | null = null
+let hasLoadedTask = false
 
 const projectGroups = computed(() => {
   const set = new Set<string>()
@@ -82,7 +85,21 @@ function load(task: Task) {
   nextTick(resizeTitle)
 }
 
-watch(() => props.task.id, () => load(props.task), { immediate: true })
+watch(
+  () => props.task.id,
+  () => {
+    if (hasLoadedTask) {
+      swapping.value = true
+      if (swapTimer) clearTimeout(swapTimer)
+      swapTimer = setTimeout(() => {
+        swapping.value = false
+      }, 230)
+    }
+    hasLoadedTask = true
+    load(props.task)
+  },
+  { immediate: true },
+)
 
 async function savePatch(patch: TaskPatch): Promise<boolean> {
   const id = activeId
@@ -222,6 +239,7 @@ onBeforeUnmount(() => {
   unregisterFlush(flushPending)
   clearSaveTimers()
   if (savedTimer) clearTimeout(savedTimer)
+  if (swapTimer) clearTimeout(swapTimer)
 })
 
 defineExpose({ flushPending })
@@ -250,7 +268,7 @@ defineExpose({ flushPending })
       >{{ savedState === 'error' ? '保存失败，点击重试' : '已自动保存' }}</button>
       <button class="icon-btn" title="关闭（Esc）" aria-label="关闭" @click="closeTask">✕</button>
     </div>
-    <div class="dr-body">
+    <div class="dr-body" :class="{ swap: swapping }">
       <textarea
         ref="titleInput"
         v-model="draft.title"

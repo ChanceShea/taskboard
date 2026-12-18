@@ -14,6 +14,7 @@ import {
 } from '@/api/backend'
 import { activeProjects, board, reload } from '@/stores/board'
 import { reportError } from '@/stores/ui'
+import { animateModalOut } from '@/motion/boardMotion'
 
 const props = defineProps<{ initialFiles?: File[] }>()
 const emit = defineEmits<{ close: []; applied: [result: ImportResult]; view: [] }>()
@@ -39,6 +40,7 @@ const invalidFiles = ref<{ uid: number; name: string; message: string }[]>([])
 const preview = ref<Preview | null>(null)
 const previewError = ref('')
 const applying = ref(false)
+const closing = ref(false)
 const refreshing = ref(false)
 const activeUid = ref(0)
 const overrides = reactive<Record<string, ItemPick>>({})
@@ -279,6 +281,7 @@ async function confirmImport() {
 }
 
 function resetForMore() {
+  closing.value = false
   step.value = 'pick'
   entries.value = []
   invalidFiles.value = []
@@ -299,10 +302,24 @@ async function downloadTemplate() {
   }
 }
 
+async function requestClose() {
+  if (applying.value || closing.value) return
+  closing.value = true
+  await animateModalOut('#import-modal-root', '#import-modal-root .modal.import')
+  emit('close')
+}
+
+async function viewBoard() {
+  if (closing.value) return
+  closing.value = true
+  await animateModalOut('#import-modal-root', '#import-modal-root .modal.import')
+  emit('view')
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && step.value !== 'done') {
     event.stopPropagation()
-    if (!applying.value) emit('close')
+    void requestClose()
   }
 }
 
@@ -322,12 +339,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
+  <div id="import-modal-root">
     <div class="modal-mask enter"></div>
     <div class="modal import enter" :class="step" role="dialog" aria-modal="true" aria-label="导入 Markdown 任务清单">
       <div class="modal-head">
         <h3>{{ step === 'done' ? '导入完成' : '导入 Markdown 任务清单' }}</h3>
-        <button class="icon-btn" title="关闭" :disabled="applying" @click="emit('close')">✕</button>
+        <button class="icon-btn" title="关闭" :disabled="applying" @click="requestClose">✕</button>
       </div>
 
       <div v-if="step === 'pick'" class="modal-body pick">
@@ -448,8 +465,8 @@ onBeforeUnmount(() => {
                 <span class="right"><button class="link-btn" @click="selectAll(true)">全选</button><button class="link-btn" @click="selectAll(false)">全不选</button></span>
               </div>
 
-              <div class="items">
-                <div v-for="item in activeFile.items" :key="item.line" class="irow" :class="{ off: !item.include }">
+              <div class="items rows-in">
+                <div v-for="(item, index) in activeFile.items" :key="item.line" class="irow" :class="{ off: !item.include }" :style="{ '--i': index }">
                   <input type="checkbox" :checked="item.include" :disabled="item.locked" :aria-label="`导入「${item.title}」`" @change="setInclude(item, $event)" />
                   <button class="sbadge" :class="item.status" :disabled="item.locked" title="点击切换状态" @click="cycleStatus(item)">
                     <code>{{ glyph[item.status] }}</code>{{ labels[item.status] }}
@@ -517,7 +534,7 @@ onBeforeUnmount(() => {
             </template>
           </div>
           <div class="btns">
-            <button class="btn" :disabled="applying" @click="emit('close')">取消</button>
+            <button class="btn" :disabled="applying" @click="requestClose">取消</button>
             <button class="btn primary" :disabled="!preview?.canApply || refreshing || applying" @click="confirmImport">{{ applying ? '正在导入…' : '确认导入' }}</button>
           </div>
         </div>
@@ -541,7 +558,7 @@ onBeforeUnmount(() => {
           <span class="muted">导入的任务带 MD 标记，详情里能看到来源文件和行号。</span>
           <div class="btns">
             <button class="btn" @click="resetForMore">继续导入</button>
-            <button class="btn primary" @click="emit('view')">查看看板</button>
+            <button class="btn primary" @click="viewBoard">查看看板</button>
           </div>
         </div>
       </template>
