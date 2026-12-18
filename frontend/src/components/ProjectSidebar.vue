@@ -1,0 +1,220 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { Project } from '@/api/backend'
+import {
+  activeProjects,
+  archiveProject,
+  archivedProjects,
+  board,
+  createProject,
+  deleteProject,
+  restoreProject,
+  selectProject,
+  updateProject,
+} from '@/stores/board'
+
+defineEmits<{ data: []; import: [] }>()
+
+const adding = ref(false)
+const newName = ref('')
+const newInput = ref<HTMLInputElement | null>(null)
+const editingId = ref<number | null>(null)
+const renameName = ref('')
+const menuId = ref<number | null>(null)
+const archivedOpen = ref(false)
+const savingProject = ref(false)
+
+const palette = ['#3B5BA9', '#7A5BA6', '#2A7F9E', '#B0702E', '#B4466A', '#6E7B2F']
+
+function allCounts() {
+  const counts = { todo: 0, doing: 0, done: 0 }
+  for (const p of activeProjects.value) {
+    counts.todo += p.counts.todo
+    counts.doing += p.counts.doing
+    counts.done += p.counts.done
+  }
+  return counts
+}
+
+async function startAdd() {
+  menuId.value = null
+  adding.value = true
+  newName.value = ''
+  await nextTick()
+  newInput.value?.focus()
+}
+
+async function saveNew() {
+  if (savingProject.value) return
+  const name = newName.value.trim()
+  if (!name) {
+    adding.value = false
+    newName.value = ''
+    return
+  }
+  savingProject.value = true
+  const project = await createProject(name)
+  savingProject.value = false
+  if (project) {
+    adding.value = false
+    newName.value = ''
+    board.currentProjectId = project.id
+    board.search = ''
+    board.group = ''
+    board.openTaskId = null
+  } else {
+    await nextTick()
+    newInput.value?.focus()
+  }
+}
+
+async function startRename(p: Project) {
+  menuId.value = null
+  editingId.value = p.id
+  renameName.value = p.name
+  await nextTick()
+  const input = document.getElementById('rename-project-input') as HTMLInputElement | null
+  input?.focus()
+  input?.select()
+}
+
+async function saveRename(p: Project) {
+  if (editingId.value !== p.id) return
+  const name = renameName.value.trim()
+  if (!name || name === p.name) {
+    editingId.value = null
+    return
+  }
+  const ok = await updateProject(p.id, name, p.color)
+  if (ok) editingId.value = null
+  else {
+    await nextTick()
+    ;(document.getElementById('rename-project-input') as HTMLInputElement | null)?.focus()
+  }
+}
+
+async function changeColor(p: Project, color: string) {
+  menuId.value = null
+  if (color !== p.color) await updateProject(p.id, p.name, color)
+}
+
+async function archive(p: Project) {
+  menuId.value = null
+  if (await archiveProject(p.id)) {
+    board.openTaskId = null
+  }
+}
+
+async function remove(p: Project) {
+  menuId.value = null
+  const count = p.counts.todo + p.counts.doing + p.counts.done
+  const ok = await deleteProject(p.id, p.name, count)
+  if (ok && board.currentProjectId === p.id) board.currentProjectId = 0
+}
+
+function onDocumentClick() {
+  menuId.value = null
+}
+onMounted(() => document.addEventListener('click', onDocumentClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+defineExpose({ startAdd })
+</script>
+
+<template>
+  <aside id="sidebar">
+    <div class="side-head">项目</div>
+    <nav class="plist" aria-label="项目列表">
+      <div class="pitem" :class="{ active: board.currentProjectId === 0 }" @click="selectProject(0)">
+        <span class="ic" aria-hidden="true">▦</span>
+        <span class="pname">全部项目</span>
+        <span class="pcount">
+          <span v-if="allCounts().todo" class="cnt todo" title="待办">{{ allCounts().todo }}</span>
+          <span v-if="allCounts().doing" class="cnt doing" title="进行中">{{ allCounts().doing }}</span>
+        </span>
+      </div>
+      <template v-for="p in activeProjects" :key="p.id">
+        <div
+          v-if="editingId === p.id"
+          class="pitem editing"
+          @click.stop
+        >
+          <span class="pdot" :style="{ background: p.color }"></span>
+          <input
+            id="rename-project-input"
+            v-model="renameName"
+            class="inline-input"
+            maxlength="40"
+            aria-label="项目名称"
+            @keydown.enter.prevent="saveRename(p)"
+            @keydown.esc.prevent="editingId = null"
+            @blur="saveRename(p)"
+          />
+        </div>
+        <div
+          v-else
+          class="pitem"
+          :class="{ active: board.currentProjectId === p.id, 'menu-open': menuId === p.id }"
+          @click="selectProject(p.id)"
+        >
+          <span class="pdot" :style="{ background: p.color }"></span>
+          <span class="pname" :title="p.name">{{ p.name }}</span>
+          <span class="pcount">
+            <span v-if="p.counts.todo" class="cnt todo" title="待办">{{ p.counts.todo }}</span>
+            <span v-if="p.counts.doing" class="cnt doing" title="进行中">{{ p.counts.doing }}</span>
+          </span>
+          <button class="pmore" title="项目菜单" aria-label="项目菜单" @click.stop="menuId = menuId === p.id ? null : p.id">⋯</button>
+          <div v-if="menuId === p.id" class="pop project-menu" @click.stop>
+            <button class="mi" @click="startRename(p)">重命名</button>
+            <div class="pop-title">颜色</div>
+            <div class="swatches">
+              <button
+                v-for="c in palette"
+                :key="c"
+                :class="{ on: p.color === c }"
+                :style="{ background: c }"
+                :aria-label="`颜色 ${c}`"
+                @click="changeColor(p, c)"
+              ></button>
+            </div>
+            <div class="pop-sep"></div>
+            <button class="mi" @click="archive(p)">归档</button>
+            <button class="mi danger" @click="remove(p)">删除项目…</button>
+          </div>
+        </div>
+      </template>
+      <div v-if="adding" class="pitem editing">
+        <span class="pdot" :style="{ background: palette[board.projects.length % palette.length] }"></span>
+        <input
+          ref="newInput"
+          v-model="newName"
+          class="inline-input"
+          maxlength="40"
+          placeholder="项目名称，回车确认"
+          aria-label="新项目名称"
+          @keydown.enter.prevent="saveNew"
+          @keydown.esc.prevent="adding = false; newName = ''"
+          @blur="saveNew"
+        />
+      </div>
+      <button v-else class="side-add" @click="startAdd">＋ 新建项目</button>
+    </nav>
+
+    <div v-if="archivedProjects.length" class="archived">
+      <button class="archived-toggle" @click="archivedOpen = !archivedOpen">{{ archivedOpen ? '▾' : '▸' }} 已归档（{{ archivedProjects.length }}）</button>
+      <template v-if="archivedOpen">
+        <div v-for="p in archivedProjects" :key="p.id" class="pitem archived-item">
+          <span class="pdot" :style="{ background: p.color, opacity: 0.45 }"></span>
+          <span class="pname" :title="p.name">{{ p.name }}</span>
+          <button class="link-btn" @click="restoreProject(p.id)">恢复</button>
+        </div>
+      </template>
+    </div>
+
+    <div class="side-foot">
+      <button class="side-data" @click="$emit('data')">
+        <span aria-hidden="true">▤</span>
+        <span>数据与备份</span>
+      </button>
+    </div>
+  </aside>
+</template>

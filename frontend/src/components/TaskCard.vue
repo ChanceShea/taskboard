@@ -1,0 +1,105 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { Status, Task } from '@/api/backend'
+import StatusGlyph from './StatusGlyph.vue'
+import {
+  applyStatus,
+  board,
+  nextOf,
+  openTask,
+  projectColor,
+  projectName,
+  quickNext,
+  relativeCompleted,
+  statusLabel,
+  toggleSubtask,
+} from '@/stores/board'
+
+const props = defineProps<{ task: Task; showProject: boolean }>()
+
+const expanded = ref(false)
+const statusMenu = ref(false)
+const glyph: Record<string, string> = { todo: '[ ]', doing: '[/]', done: '[x]' }
+const nextLabel = computed(() => ({ todo: '开始', doing: '完成', done: '重新打开' } as Record<string, string>)[nextOf(props.task.status)])
+
+function pickStatus(status: Status) {
+  statusMenu.value = false
+  applyStatus(props.task, status)
+}
+
+function closeMenu() {
+  statusMenu.value = false
+}
+onMounted(() => document.addEventListener('click', closeMenu))
+onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
+</script>
+
+<template>
+  <div
+    class="card"
+    :class="[task.status, { sel: board.openTaskId === task.id }]"
+    :data-task-id="task.id"
+    draggable="true"
+    @click="openTask(task.id)"
+  >
+    <div class="card-top">
+      <button class="st-btn" :class="task.status" :title="`${statusLabel(task.status)}（点击切换状态）`" @click.stop="statusMenu = !statusMenu">
+        <StatusGlyph :status="task.status" />
+      </button>
+      <div class="card-title"><span>{{ task.title }}</span></div>
+      <div v-if="statusMenu" class="pop status-menu" role="menu" @click.stop>
+        <div class="pop-title">改为</div>
+        <button
+          v-for="s in (['todo', 'doing', 'done'] as Status[])"
+          :key="s"
+          class="mi"
+          :class="{ cur: task.status === s }"
+          role="menuitem"
+          @click="pickStatus(s)"
+        >
+          <span class="st-ic"><StatusGlyph :status="s" /></span>
+          {{ statusLabel(s) }}
+          <code class="mi-md">{{ glyph[s] }}</code>
+        </button>
+      </div>
+    </div>
+    <div class="card-meta">
+      <span v-if="showProject" class="chip"><i :style="{ background: projectColor(task.projectId) }"></i>{{ projectName(task.projectId) }}</span>
+      <span v-if="task.group" class="chip">{{ task.group }}</span>
+      <button
+        v-if="task.subtasks.length"
+        class="subp"
+        :class="{ all: task.subtasks.every((s) => s.done) }"
+        :title="expanded ? '收起' : '展开子步骤，可直接勾选'"
+        @click.stop="expanded = !expanded"
+      >
+        <span v-if="task.subtasks.length <= 12" class="ticks">
+          <i v-for="s in task.subtasks" :key="s.id" :class="{ on: s.done }"></i>
+        </span>
+        <span v-else class="bar"><i :style="{ width: `${(task.subtasks.filter((s) => s.done).length / task.subtasks.length) * 100}%` }"></i></span>
+        {{ task.subtasks.filter((s) => s.done).length }}/{{ task.subtasks.length }}
+        <span class="caret">{{ expanded ? '▲' : '▼' }}</span>
+      </button>
+      <span v-if="task.description" class="ic" title="有说明" aria-label="有说明">≡</span>
+      <span v-if="task.sourceType === 'import'" class="ic md" :title="`导入自 ${task.sourceFile}`">md</span>
+      <span v-if="task.status === 'done'" class="when">{{ relativeCompleted(task.completedAt) }}完成</span>
+      <button class="quick" :class="`q-${nextOf(task.status)}`" :title="`改为「${statusLabel(nextOf(task.status))}」`" @click.stop="quickNext(task)">{{ nextLabel }}</button>
+    </div>
+    <div v-if="expanded && task.subtasks.length" class="card-subs" @click.stop>
+      <div
+        v-for="sub in task.subtasks"
+        :key="sub.id"
+        class="csub"
+        :class="{ done: sub.done }"
+        role="checkbox"
+        :aria-checked="sub.done"
+        tabindex="0"
+        @click="toggleSubtask(task, sub)"
+        @keydown.space.prevent="toggleSubtask(task, sub)"
+      >
+        <span class="cbx">✓</span>
+        <span class="ct">{{ sub.title }}</span>
+      </div>
+    </div>
+  </div>
+</template>

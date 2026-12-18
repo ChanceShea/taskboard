@@ -1,0 +1,73 @@
+# 任务看板
+
+Windows 本地优先的桌面任务看板，Go + Wails v2 + Vue 3 + TypeScript。数据保存在 exe 同目录的 `data/taskboard.db`。
+
+## 目录
+
+```text
+.
+├─ main.go / app.go        Wails 窗口入口和绑定给界面的服务方法
+├─ internal/
+│  ├─ model/               领域类型、校验、错误
+│  ├─ store/               SQLite、项目/任务、撤销、导入事务、备份恢复
+│  └─ mdimport/            UTF-8/GBK、Markdown 解析、分组/父任务、累计预览
+├─ frontend/
+│  ├─ src/api/             类型化的 Wails 调用
+│  ├─ src/stores/          看板和界面状态
+│  ├─ src/components/      看板、列表、详情、导入、备份等组件
+│  ├─ src/styles/          原型视觉样式和应用适配
+│  └─ wailsjs/             Wails 生成的绑定（由构建重新生成）
+├─ docs/                   已评审设计文档和实现契约
+├─ prototype/              原始交互原型，只作参照
+├─ build/                  图标、版本资源、构建输出
+└─ third_party/            go-webview2 的本地修复副本（见其中 README）
+```
+
+## 开发环境
+
+- Windows 10/11 x64，已安装 WebView2 Runtime
+- Go 1.27.5：`C:\Users\xgw\.jdks\go1.27.5`
+- Wails CLI v2.17.3：`D:\go_workspace\bin\wails.exe`
+- Node.js 22、npm
+
+当前机器若在安装后没有重开终端，先执行：
+
+```powershell
+$env:GOROOT = 'C:\Users\xgw\.jdks\go1.27.5'
+$env:Path = "$env:GOROOT\bin;D:\go_workspace\bin;$env:Path"
+```
+
+## 常用命令
+
+```powershell
+# 后端单元/集成测试
+go test ./...
+
+# 前端类型检查和生产构建
+cd frontend
+npm install
+npm run build
+
+# 生成 Wails 绑定
+cd ..
+wails generate module
+
+# 构建带前端资源的 Windows exe
+wails build -nocolour
+
+# 开发模式（热更新；需要正常子进程权限）
+wails dev
+```
+
+构建产物是 `build/bin/任务看板.exe`。直接双击时数据位于 `build/bin/data/`。开发验证可用 `TASKBOARD_DATA_DIR` 指向临时目录，避免污染实际数据。
+
+## 当前实现范围
+
+- 项目新建、重命名、换色、归档、恢复重名后缀、删除级联。
+- 全局看板排序、点击/快捷按钮状态切换、拖动改状态、后端一次性撤销凭据（5 秒）。
+- 任务详情自动保存、子步骤、来源和时间、删除确认。
+- Markdown 多文件解析、GBK、分组/父任务、累计预览、增量导入、事务写入。
+- SQLite 建表和版本、手动/自动/恢复前备份、校验后恢复和失败回滚。
+- 原生标题栏、单实例、Windows 数据目录写入检查、关闭前由界面刷盘。
+
+实现细节和已确认的边界以 [评审契约](docs/任务看板-评审结论与实现契约.md) 和 [设计文档](docs/任务看板-设计文档.md) 为准。

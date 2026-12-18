@@ -1,0 +1,212 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"taskboard/internal/model"
+)
+
+const schemaVersion = 1
+
+type dbtx interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// Store owns SQLite access, backups and the in-memory undo slot.
+type Store struct {
+	db        *sql.DB
+	path      string
+	backupDir string
+	mu        sync.Mutex
+	now       func() time.Time
+	undo      *undoRecord
+}
+
+// Open creates/migrates the database and returns a ready store.
+func Open(path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("database path is required")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	dataDir := filepath.Dir(abs)
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	backupDir := filepath.Join(dataDir, "backup")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", abs)
+	if err != nil {
+		return nil, err
+	}
+	// A single connection keeps pragmas consistent and naturally serializes writes.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	s := &Store{db: db, path: abs, backupDir: backupDir, now: time.Now}
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON; PRAGMA journal_mode = DELETE; PRAGMA busy_timeout = 5000;`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("configure sqlite: %w", err)
+	}
+	if err := s.ensureSchema(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) ensureSchema() error {
+	ctx := context.Background()
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		return s.createSchema(ctx)
+	}
+	var version string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("database has no schema_version")
+	}
+	if err != nil {
+		return err
+	}
+	if version != fmt.Sprint(schemaVersion) {
+		return fmt.Errorf("unsupported schema_version %q (this version supports %d)", version, schemaVersion)
+	}
+	return nil
+}
+
+func (s *Store) createSchema(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	statements := []string{
+		`CREATE TABLE meta (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		)`,
+		`CREATE TABLE projects (
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL,
+			name_key TEXT NOT NULL,
+			color TEXT NOT NULL,
+			archived INTEGER NOT NULL DEFAULT 0,
+			sort INTEGER NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE UNIQUE INDEX projects_active_name ON projects(name_key) WHERE archived = 0`,
+		`CREATE TABLE tasks (
+			id INTEGER PRIMARY KEY,
+			project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL CHECK (status IN ('todo','doing','done')),
+			group_name TEXT NOT NULL DEFAULT '',
+			sort INTEGER NOT NULL,
+			source_type TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual','import')),
+			source_file TEXT,
+			source_line INTEGER,
+			source_at INTEGER,
+			assignee TEXT NOT NULL DEFAULT 'me',
+			created_at INTEGER NOT NULL,
+			started_at INTEGER,
+			completed_at INTEGER,
+			updated_at INTEGER NOT NULL,
+			version INTEGER NOT NULL DEFAULT 1
+		)`,
+		`CREATE INDEX tasks_board ON tasks(status, sort, id)`,
+		`CREATE INDEX tasks_project ON tasks(project_id, status, sort)`,
+		`CREATE INDEX tasks_done ON tasks(status, completed_at DESC, id DESC)`,
+		`CREATE TABLE subtasks (
+			id INTEGER PRIMARY KEY,
+			task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			title TEXT NOT NULL,
+			done INTEGER NOT NULL DEFAULT 0,
+			sort INTEGER NOT NULL
+		)`,
+		`CREATE INDEX subtasks_task ON subtasks(task_id, sort, id)`,
+	}
+	for _, stmt := range statements {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("create schema: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES('schema_version',?),('project_color_seq','0'),('last_auto_backup','')`, schemaVersion); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Close releases the SQLite handle.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.undo = nil
+	if s.db == nil {
+		return nil
+	}
+	err := s.db.Close()
+	s.db = nil
+	return err
+}
+
+func (s *Store) nowMS() int64 { return s.now().UnixMilli() }
+
+func mapConstraint(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "UNIQUE constraint failed: projects") {
+		return model.ErrNameConflict
+	}
+	if strings.Contains(msg, "FOREIGN KEY constraint failed") {
+		return model.NewError("invalid_reference", "引用的内容不存在或不可用")
+	}
+	return err
+}
+
+func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return mapConstraint(err)
+	}
+	return mapConstraint(tx.Commit())
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func (s *Store) invalidateUndoLocked(taskID int64) {
+	if s.undo != nil && s.undo.taskID == taskID {
+		s.undo = nil
+	}
+}

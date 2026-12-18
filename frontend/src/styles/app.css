@@ -1,0 +1,224 @@
+/* Application-level adaptations. The prototype stylesheet stays verbatim so
+   visual changes can be compared directly against the approved prototype. */
+#app {
+  min-width: 0;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-width: 0;
+  position: relative;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.app-loading,
+.app-error {
+  margin: auto;
+  max-width: 520px;
+  padding: 28px;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.app-error h2 {
+  color: var(--red);
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+}
+
+.tb-title {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tb-right {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.search {
+  flex: 0 1 230px;
+  min-width: 140px;
+}
+
+#group-filter {
+  max-width: 150px;
+}
+
+.board {
+  gap: 16px;
+  padding: 0 22px 18px;
+}
+
+.col {
+  min-width: 0;
+  max-width: none;
+}
+
+.list-wrap {
+  padding: 0 22px 18px;
+}
+
+.tlist {
+  min-width: 760px;
+}
+
+.list-status-select {
+  height: 24px;
+  padding: 0 4px;
+  font-size: 12px;
+  border-radius: 4px;
+  width: 94px;
+}
+
+.drawer {
+  top: 0;
+  z-index: 31;
+}
+
+.modal.data-panel {
+  width: min(580px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+.data-body {
+  padding: 18px 22px 12px;
+  overflow: auto;
+}
+
+.data-path {
+  font: 12px/1.6 var(--font-md);
+  background: var(--sheet);
+  padding: 8px 10px;
+  border-radius: 4px;
+  word-break: break-all;
+  margin: 4px 0 12px;
+}
+
+.data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.backup-list {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  max-height: 250px;
+  overflow: auto;
+  background: #fff;
+}
+
+.backup-empty {
+  color: var(--pencil);
+  padding: 18px;
+  text-align: center;
+}
+
+.data-warning {
+  background: var(--red-soft);
+  border: 1px solid #E8C3BA;
+  color: var(--red);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.modal-note {
+  color: var(--pencil);
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+.saved.error {
+  color: var(--red);
+}
+
+.inline-error {
+  color: var(--red);
+  font-size: 12px;
+  margin: -4px 0 10px;
+}
+
+.confirm-body {
+  white-space: pre-line;
+}
+
+.toast {
+  pointer-events: auto;
+}
+
+#drop-overlay .box {
+  pointer-events: none;
+}
+
+.local-error {
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.local-error small {
+  display: block;
+  color: var(--ink-2);
+}
+
+.empty-projects {
+  flex: 1;
+  display: flex;
+}
+
+.pmore {
+  line-height: 1;
+}
+
+.project-menu {
+  position: absolute;
+  right: 2px;
+  top: 32px;
+  z-index: 20;
+}
+
+.pitem.editing .inline-input {
+  min-width: 0;
+}
+
+.pitem.active {
+  background: var(--card);
+  box-shadow: inset 3px 0 0 var(--ink), 0 0 0 1px var(--rule);
+}
+
+.status-menu {
+  position: absolute;
+  left: 22px;
+  top: 34px;
+  z-index: 25;
+}
+
+.card.done .card-title span {
+  background: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+}
