@@ -42,6 +42,30 @@ export function DeleteTask(arg1) {
   return window['go']['main']['App']['DeleteTask'](arg1);
 }
 
+export function DeleteTaskPermanently(arg1) {
+  return window['go']['main']['App']['DeleteTaskPermanently'](arg1);
+}
+
+export function EmptyTrash() {
+  return window['go']['main']['App']['EmptyTrash']();
+}
+
+export function ExportData(arg1, arg2) {
+  return window['go']['main']['App']['ExportData'](arg1, arg2);
+}
+
+export function FinishFocus(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FinishFocus'](arg1, arg2, arg3);
+}
+
+export function GetActiveFocus() {
+  return window['go']['main']['App']['GetActiveFocus']();
+}
+
+export function GetFocusStats() {
+  return window['go']['main']['App']['GetFocusStats']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
@@ -62,6 +86,10 @@ export function ListTasks(arg1) {
   return window['go']['main']['App']['ListTasks'](arg1);
 }
 
+export function ListTrash() {
+  return window['go']['main']['App']['ListTrash']();
+}
+
 export function MoveTask(arg1, arg2, arg3) {
   return window['go']['main']['App']['MoveTask'](arg1, arg2, arg3);
 }
@@ -76,6 +104,10 @@ export function PreviewImport(arg1, arg2, arg3) {
 
 export function RestoreBackup(arg1) {
   return window['go']['main']['App']['RestoreBackup'](arg1);
+}
+
+export function RestoreTask(arg1) {
+  return window['go']['main']['App']['RestoreTask'](arg1);
 }
 
 export function SaveRecapImage(arg1) {
@@ -104,6 +136,10 @@ export function SetStatus(arg1, arg2) {
 
 export function SetTodayFocus(arg1) {
   return window['go']['main']['App']['SetTodayFocus'](arg1);
+}
+
+export function StartFocus(arg1, arg2) {
+  return window['go']['main']['App']['StartFocus'](arg1, arg2);
 }
 
 export function UndoStatus(arg1) {

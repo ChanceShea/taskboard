@@ -7,7 +7,7 @@ export type Subtask = model.Subtask
 // Wails generates model fields as string. Keep the three known values documented
 // here while accepting the generated type directly.
 export type Status = 'todo' | 'doing' | 'done' | (string & {})
-export type TaskPatch = Partial<Pick<model.TaskPatch, 'title' | 'description' | 'group' | 'projectId'>>
+export type TaskPatch = Partial<Pick<model.TaskPatch, 'title' | 'description' | 'group' | 'projectId' | 'dueAt' | 'remindAt' | 'priority' | 'recurrence'>>
 export type Backup = model.Backup
 export type DataInfo = model.DataInfo
 export type Preview = model.Preview
@@ -19,6 +19,8 @@ export type ImportFile = model.ImportFile
 export type ImportResult = model.ImportResult
 export type StatusChange = model.StatusChange
 export type Settings = model.Settings
+export type FocusSession = model.FocusSession
+export type FocusStats = model.FocusStats
 
 export const api = generated
 

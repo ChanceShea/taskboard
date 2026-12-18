@@ -37,7 +37,7 @@ func (s *Store) settingsLocked() model.Settings {
 	if date == s.now().Format("2006-01-02") && id > 0 {
 		var count int
 		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks t JOIN projects p ON p.id=t.project_id
-			WHERE t.id=? AND p.archived=0`, id).Scan(&count); err == nil && count > 0 {
+			WHERE t.id=? AND p.archived=0 AND t.deleted_at IS NULL`, id).Scan(&count); err == nil && count > 0 {
 			out.FocusTaskID, out.FocusDate = id, date
 		}
 	}
@@ -101,6 +101,9 @@ func (s *Store) SetTodayFocus(taskID int64) (model.Settings, error) {
 		}
 		if _, err := requireActiveProject(ctx, s.db, t.ProjectID); err != nil {
 			return model.Settings{}, err
+		}
+		if t.DeletedAt != 0 {
+			return model.Settings{}, model.NotFound("任务")
 		}
 		if t.Status == model.StatusDone {
 			return model.Settings{}, model.FieldError("task_done", "taskId", "已完成的任务不能设为今日焦点")

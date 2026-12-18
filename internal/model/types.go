@@ -66,24 +66,30 @@ type Subtask struct {
 
 // Task is the aggregate returned to the UI. Missing timestamps are zero.
 type Task struct {
-	ID          int64     `json:"id"`
-	ProjectID   int64     `json:"projectId"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Status      Status    `json:"status"`
-	Group       string    `json:"group"`
-	Sort        int64     `json:"sort"`
-	SourceType  string    `json:"sourceType"`
-	SourceFile  string    `json:"sourceFile"`
-	SourceLine  int       `json:"sourceLine"`
-	SourceAt    int64     `json:"sourceAt"`
-	Assignee    string    `json:"assignee"`
-	CreatedAt   int64     `json:"createdAt"`
-	StartedAt   int64     `json:"startedAt"`
-	CompletedAt int64     `json:"completedAt"`
-	UpdatedAt   int64     `json:"updatedAt"`
-	Version     int64     `json:"version"`
-	Subtasks    []Subtask `json:"subtasks"`
+	ID                 int64     `json:"id"`
+	ProjectID          int64     `json:"projectId"`
+	Title              string    `json:"title"`
+	Description        string    `json:"description"`
+	Status             Status    `json:"status"`
+	Group              string    `json:"group"`
+	Sort               int64     `json:"sort"`
+	SourceType         string    `json:"sourceType"`
+	SourceFile         string    `json:"sourceFile"`
+	SourceLine         int       `json:"sourceLine"`
+	SourceAt           int64     `json:"sourceAt"`
+	Assignee           string    `json:"assignee"`
+	CreatedAt          int64     `json:"createdAt"`
+	StartedAt          int64     `json:"startedAt"`
+	CompletedAt        int64     `json:"completedAt"`
+	UpdatedAt          int64     `json:"updatedAt"`
+	Version            int64     `json:"version"`
+	DueAt              int64     `json:"dueAt"`
+	RemindAt           int64     `json:"remindAt"`
+	Priority           string    `json:"priority"`
+	Recurrence         string    `json:"recurrence"`
+	DeletedAt          int64     `json:"deletedAt"`
+	RecurrenceParentID int64     `json:"recurrenceParentId"`
+	Subtasks           []Subtask `json:"subtasks"`
 }
 
 // NewTask describes a manually created task.
@@ -99,12 +105,39 @@ type TaskPatch struct {
 	Description *string `json:"description"`
 	Group       *string `json:"group"`
 	ProjectID   *int64  `json:"projectId"`
+	DueAt       *int64  `json:"dueAt"`
+	RemindAt    *int64  `json:"remindAt"`
+	Priority    *string `json:"priority"`
+	Recurrence  *string `json:"recurrence"`
 }
 
 // StatusChange is returned after a successful click-style status change.
 type StatusChange struct {
-	Task      Task   `json:"task"`
-	UndoToken string `json:"undoToken"`
+	Task       Task   `json:"task"`
+	UndoToken  string `json:"undoToken"`
+	NextTaskID int64  `json:"nextTaskId"`
+	NextDueAt  int64  `json:"nextDueAt"`
+}
+
+// FocusSession is one timed focus block on a task.
+type FocusSession struct {
+	ID              int64  `json:"id"`
+	TaskID          int64  `json:"taskId"`
+	TaskTitle       string `json:"taskTitle"`
+	ProjectID       int64  `json:"projectId"`
+	ProjectName     string `json:"projectName"`
+	StartedAt       int64  `json:"startedAt"`
+	EndedAt         int64  `json:"endedAt"`
+	PlannedSeconds  int    `json:"plannedSeconds"`
+	DurationSeconds int    `json:"durationSeconds"`
+	Completed       bool   `json:"completed"`
+}
+
+// FocusStats are derived from finished focus sessions.
+type FocusStats struct {
+	TodaySeconds int `json:"todaySeconds"`
+	WeekSeconds  int `json:"weekSeconds"`
+	TodayCount   int `json:"todayCount"`
 }
 
 // Backup describes one file in data/backup.

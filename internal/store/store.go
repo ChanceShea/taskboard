@@ -16,7 +16,7 @@ import (
 	"taskboard/internal/model"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 type dbtx interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -93,6 +93,12 @@ func (s *Store) ensureSchema() error {
 		}
 		version = "2"
 	}
+	if version == "2" {
+		if err := s.migrateV2ToV3(ctx); err != nil {
+			return fmt.Errorf("migrate database to v3: %w", err)
+		}
+		version = "3"
+	}
 	if version != fmt.Sprint(schemaVersion) {
 		return fmt.Errorf("unsupported schema_version %q (this version supports %d)", version, schemaVersion)
 	}
@@ -139,7 +145,13 @@ func (s *Store) createSchema(ctx context.Context) error {
 			started_at INTEGER,
 			completed_at INTEGER,
 			updated_at INTEGER NOT NULL,
-			version INTEGER NOT NULL DEFAULT 1
+			version INTEGER NOT NULL DEFAULT 1,
+			due_at INTEGER,
+			remind_at INTEGER,
+			priority TEXT NOT NULL DEFAULT 'none',
+			recurrence TEXT NOT NULL DEFAULT '',
+			deleted_at INTEGER,
+			recurrence_parent_id INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX tasks_board ON tasks(status, sort, id)`,
 		`CREATE INDEX tasks_project ON tasks(project_id, status, sort)`,
@@ -152,6 +164,19 @@ func (s *Store) createSchema(ctx context.Context) error {
 			sort INTEGER NOT NULL
 		)`,
 		`CREATE INDEX subtasks_task ON subtasks(task_id, sort, id)`,
+		`CREATE TABLE focus_sessions (
+			id INTEGER PRIMARY KEY,
+			task_id INTEGER NOT NULL,
+			task_title TEXT NOT NULL,
+			project_id INTEGER NOT NULL,
+			project_name TEXT NOT NULL DEFAULT '',
+			started_at INTEGER NOT NULL,
+			ended_at INTEGER,
+			planned_seconds INTEGER NOT NULL,
+			duration_seconds INTEGER NOT NULL DEFAULT 0,
+			completed INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX focus_sessions_started ON focus_sessions(started_at DESC, id DESC)`,
 	}
 	for _, stmt := range statements {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
@@ -187,6 +212,41 @@ func (s *Store) migrateV1ToV2(ctx context.Context) error {
 		"任务看板开发": "🧭", "官网改版": "🌐", "个人事务": "🌿", "去年的旧项目": "🗂️",
 	} {
 		if _, err := tx.ExecContext(ctx, `UPDATE projects SET icon=? WHERE name=? AND icon='' AND EXISTS(SELECT 1 FROM meta WHERE key='demo_seeded' AND value='1')`, icon, name); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateV2ToV3(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`ALTER TABLE tasks ADD COLUMN due_at INTEGER`,
+		`ALTER TABLE tasks ADD COLUMN remind_at INTEGER`,
+		`ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'none'`,
+		`ALTER TABLE tasks ADD COLUMN recurrence TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN deleted_at INTEGER`,
+		`ALTER TABLE tasks ADD COLUMN recurrence_parent_id INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE focus_sessions (
+			id INTEGER PRIMARY KEY,
+			task_id INTEGER NOT NULL,
+			task_title TEXT NOT NULL,
+			project_id INTEGER NOT NULL,
+			project_name TEXT NOT NULL DEFAULT '',
+			started_at INTEGER NOT NULL,
+			ended_at INTEGER,
+			planned_seconds INTEGER NOT NULL,
+			duration_seconds INTEGER NOT NULL DEFAULT 0,
+			completed INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX focus_sessions_started ON focus_sessions(started_at DESC, id DESC)`,
+		`UPDATE meta SET value='3' WHERE key='schema_version'`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
 		}
 	}

@@ -39,7 +39,7 @@ func listProjects(ctx context.Context, q dbtx) ([]model.Project, error) {
 		return nil, err
 	}
 	rows.Close()
-	crows, err := q.QueryContext(ctx, `SELECT project_id,status,count(*) FROM tasks GROUP BY project_id,status`)
+	crows, err := q.QueryContext(ctx, `SELECT project_id,status,count(*) FROM tasks WHERE deleted_at IS NULL GROUP BY project_id,status`)
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,8 @@ import (
 
 const taskColumns = `id,project_id,title,description,status,group_name,sort,
 	source_type,COALESCE(source_file,''),COALESCE(source_line,0),COALESCE(source_at,0),
-	assignee,created_at,COALESCE(started_at,0),COALESCE(completed_at,0),updated_at,version`
+	assignee,created_at,COALESCE(started_at,0),COALESCE(completed_at,0),updated_at,version,
+	COALESCE(due_at,0),COALESCE(remind_at,0),priority,recurrence,COALESCE(deleted_at,0),COALESCE(recurrence_parent_id,0)`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -25,7 +26,8 @@ func scanTask(sc rowScanner) (model.Task, error) {
 	var status string
 	err := sc.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Description, &status, &t.Group, &t.Sort,
 		&t.SourceType, &t.SourceFile, &t.SourceLine, &t.SourceAt, &t.Assignee,
-		&t.CreatedAt, &t.StartedAt, &t.CompletedAt, &t.UpdatedAt, &t.Version)
+		&t.CreatedAt, &t.StartedAt, &t.CompletedAt, &t.UpdatedAt, &t.Version,
+		&t.DueAt, &t.RemindAt, &t.Priority, &t.Recurrence, &t.DeletedAt, &t.RecurrenceParentID)
 	t.Status = model.Status(status)
 	t.Subtasks = make([]model.Subtask, 0)
 	return t, err
@@ -58,6 +60,9 @@ func getTask(ctx context.Context, q dbtx, id int64) (model.Task, error) {
 	if err != nil {
 		return t, err
 	}
+	if t.DeletedAt != 0 {
+		return t, model.NotFound("任务")
+	}
 	subs, err := listSubtasks(ctx, q, id)
 	if err != nil {
 		return t, err
@@ -68,11 +73,11 @@ func getTask(ctx context.Context, q dbtx, id int64) (model.Task, error) {
 
 func listTasks(ctx context.Context, q dbtx, projectID int64) ([]model.Task, error) {
 	base := `SELECT ` + taskColumns + ` FROM tasks t`
-	where := ` WHERE t.project_id IN (SELECT id FROM projects WHERE archived=0)`
+	where := ` WHERE t.deleted_at IS NULL AND t.project_id IN (SELECT id FROM projects WHERE archived=0)`
 	args := []any{}
 	if projectID != 0 {
 		base = `SELECT ` + taskColumns + ` FROM tasks t`
-		where = ` WHERE t.project_id=?`
+		where = ` WHERE t.deleted_at IS NULL AND t.project_id=?`
 		args = append(args, projectID)
 	}
 	order := ` ORDER BY CASE t.status WHEN 'todo' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END,
@@ -211,14 +216,47 @@ func (s *Store) UpdateTask(id int64, p model.TaskPatch) (model.Task, error) {
 			}
 			t.ProjectID, changed = *p.ProjectID, true
 		}
+		if p.DueAt != nil {
+			if *p.DueAt < 0 {
+				return model.FieldError("invalid_due", "dueAt", "截止时间不正确")
+			}
+			if *p.DueAt != t.DueAt {
+				t.DueAt, changed = *p.DueAt, true
+			}
+		}
+		if p.RemindAt != nil {
+			if *p.RemindAt < 0 {
+				return model.FieldError("invalid_reminder", "remindAt", "提醒时间不正确")
+			}
+			if *p.RemindAt != t.RemindAt {
+				t.RemindAt, changed = *p.RemindAt, true
+			}
+		}
+		if p.Priority != nil {
+			if !validPriority(*p.Priority) {
+				return model.FieldError("invalid_priority", "priority", "优先级不在可选范围内")
+			}
+			if *p.Priority != t.Priority {
+				t.Priority, changed = *p.Priority, true
+			}
+		}
+		if p.Recurrence != nil {
+			if !validRecurrence(*p.Recurrence) {
+				return model.FieldError("invalid_recurrence", "recurrence", "重复规则不在可选范围内")
+			}
+			if *p.Recurrence != t.Recurrence {
+				t.Recurrence, changed = *p.Recurrence, true
+			}
+		}
 		if !changed {
 			updated = t
 			return nil
 		}
 		t.UpdatedAt = s.nowMS()
 		t.Version++
-		_, err = tx.ExecContext(ctx, `UPDATE tasks SET project_id=?,title=?,description=?,group_name=?,updated_at=?,version=? WHERE id=?`,
-			t.ProjectID, t.Title, t.Description, t.Group, t.UpdatedAt, t.Version, t.ID)
+		_, err = tx.ExecContext(ctx, `UPDATE tasks SET project_id=?,title=?,description=?,group_name=?,
+			due_at=?,remind_at=?,priority=?,recurrence=?,updated_at=?,version=? WHERE id=?`,
+			t.ProjectID, t.Title, t.Description, t.Group, nullTime(t.DueAt), nullTime(t.RemindAt), t.Priority, t.Recurrence, t.UpdatedAt, t.Version, t.ID)
 		if err != nil {
 			return err
 		}
@@ -352,6 +390,16 @@ func (s *Store) SetStatus(id int64, status model.Status) (model.StatusChange, er
 		if n, _ := res.RowsAffected(); n != 1 {
 			return model.ErrUndoInvalid
 		}
+		generatedID := int64(0)
+		nextDue := int64(0)
+		if t.Status == model.StatusDone && prev.Status != model.StatusDone && t.Recurrence != "" {
+			next, err := generateNextRecurring(ctx, tx, t, now)
+			if err != nil {
+				return err
+			}
+			generatedID = next.ID
+			nextDue = next.DueAt
+		}
 		token, err := newUndoToken()
 		if err != nil {
 			return err
@@ -372,9 +420,11 @@ func (s *Store) SetStatus(id int64, status model.Status) (model.StatusChange, er
 		s.undo = &undoRecord{
 			token: token, taskID: id, previous: prev, prevIndex: prevIndex,
 			leftID: leftID, rightID: rightID, afterVersion: t.Version, afterStatus: t.Status, createdAt: now,
+			generatedTaskID: generatedID,
 		}
 		result.Task, err = getTask(ctx, tx, id)
 		result.UndoToken = token
+		result.NextTaskID, result.NextDueAt = generatedID, nextDue
 		return err
 	})
 	if err != nil {
@@ -409,6 +459,11 @@ func (s *Store) UndoStatus(token string) (model.Task, error) {
 			return model.ErrUndoInvalid
 		}
 		prev := rec.previous
+		if rec.generatedTaskID != 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, rec.generatedTaskID); err != nil {
+				return err
+			}
+		}
 		nextVersion := cur.Version + 1
 		prev.Version = nextVersion
 		if prev.Status == model.StatusTodo || prev.Status == model.StatusDoing {
@@ -488,6 +543,11 @@ func (s *Store) MoveTask(id int64, status model.Status, beforeID int64) error {
 				string(t.Status), nullTime(t.StartedAt), nullTime(t.CompletedAt), t.UpdatedAt, t.Version, t.ID); err != nil {
 				return err
 			}
+			if t.Recurrence != "" {
+				if _, err := generateNextRecurring(ctx, tx, t, now); err != nil {
+					return err
+				}
+			}
 			s.invalidateUndoLocked(t.ID)
 			return nil
 		}
@@ -529,7 +589,8 @@ func (s *Store) DeleteTask(id int64) error {
 	defer s.mu.Unlock()
 	ctx := context.Background()
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id=?`, id)
+		now := s.nowMS()
+		res, err := tx.ExecContext(ctx, `UPDATE tasks SET deleted_at=?,updated_at=?,version=version+1 WHERE id=? AND deleted_at IS NULL`, now, now, id)
 		if err != nil {
 			return err
 		}
@@ -539,6 +600,14 @@ func (s *Store) DeleteTask(id int64) error {
 		s.invalidateUndoLocked(id)
 		return nil
 	})
+}
+
+func validPriority(p string) bool {
+	return p == "none" || p == "low" || p == "medium" || p == "high"
+}
+
+func validRecurrence(r string) bool {
+	return r == "" || r == "daily" || r == "weekdays" || r == "weekly" || r == "monthly"
 }
 
 func cleanTitle(s string) (string, error) {

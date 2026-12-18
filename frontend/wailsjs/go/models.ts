@@ -258,6 +258,52 @@ export namespace model {
 		    return a;
 		}
 	}
+	export class FocusSession {
+	    id: number;
+	    taskId: number;
+	    taskTitle: string;
+	    projectId: number;
+	    projectName: string;
+	    startedAt: number;
+	    endedAt: number;
+	    plannedSeconds: number;
+	    durationSeconds: number;
+	    completed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FocusSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.taskId = source["taskId"];
+	        this.taskTitle = source["taskTitle"];
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.startedAt = source["startedAt"];
+	        this.endedAt = source["endedAt"];
+	        this.plannedSeconds = source["plannedSeconds"];
+	        this.durationSeconds = source["durationSeconds"];
+	        this.completed = source["completed"];
+	    }
+	}
+	export class FocusStats {
+	    todaySeconds: number;
+	    weekSeconds: number;
+	    todayCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FocusStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.todaySeconds = source["todaySeconds"];
+	        this.weekSeconds = source["weekSeconds"];
+	        this.todayCount = source["todayCount"];
+	    }
+	}
 	
 	export class ImportFile {
 	    name: string;
@@ -510,6 +556,12 @@ export namespace model {
 	    completedAt: number;
 	    updatedAt: number;
 	    version: number;
+	    dueAt: number;
+	    remindAt: number;
+	    priority: string;
+	    recurrence: string;
+	    deletedAt: number;
+	    recurrenceParentId: number;
 	    subtasks: Subtask[];
 	
 	    static createFrom(source: any = {}) {
@@ -535,6 +587,12 @@ export namespace model {
 	        this.completedAt = source["completedAt"];
 	        this.updatedAt = source["updatedAt"];
 	        this.version = source["version"];
+	        this.dueAt = source["dueAt"];
+	        this.remindAt = source["remindAt"];
+	        this.priority = source["priority"];
+	        this.recurrence = source["recurrence"];
+	        this.deletedAt = source["deletedAt"];
+	        this.recurrenceParentId = source["recurrenceParentId"];
 	        this.subtasks = this.convertValues(source["subtasks"], Subtask);
 	    }
 	
@@ -559,6 +617,8 @@ export namespace model {
 	export class StatusChange {
 	    task: Task;
 	    undoToken: string;
+	    nextTaskId: number;
+	    nextDueAt: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new StatusChange(source);
@@ -568,6 +628,8 @@ export namespace model {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.task = this.convertValues(source["task"], Task);
 	        this.undoToken = source["undoToken"];
+	        this.nextTaskId = source["nextTaskId"];
+	        this.nextDueAt = source["nextDueAt"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -596,6 +658,10 @@ export namespace model {
 	    description?: string;
 	    group?: string;
 	    projectId?: number;
+	    dueAt?: number;
+	    remindAt?: number;
+	    priority?: string;
+	    recurrence?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new TaskPatch(source);
@@ -607,6 +673,10 @@ export namespace model {
 	        this.description = source["description"];
 	        this.group = source["group"];
 	        this.projectId = source["projectId"];
+	        this.dueAt = source["dueAt"];
+	        this.remindAt = source["remindAt"];
+	        this.priority = source["priority"];
+	        this.recurrence = source["recurrence"];
 	    }
 	}
 

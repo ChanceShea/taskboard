@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"taskboard/internal/exporter"
 	"taskboard/internal/mdimport"
 	"taskboard/internal/model"
 	"taskboard/internal/store"
@@ -105,6 +107,14 @@ func (a *App) UndoStatus(undoToken string) error {
 
 func (a *App) DeleteTask(id int64) error { return a.store.DeleteTask(id) }
 
+func (a *App) ListTrash() ([]model.Task, error) { return a.store.ListTrash() }
+
+func (a *App) RestoreTask(id int64) error { return a.store.RestoreTask(id) }
+
+func (a *App) DeleteTaskPermanently(id int64) error { return a.store.DeleteTaskPermanently(id) }
+
+func (a *App) EmptyTrash() (int64, error) { return a.store.EmptyTrash() }
+
 func (a *App) AddSubtask(taskID int64, title string) (model.Subtask, error) {
 	return a.store.AddSubtask(taskID, title)
 }
@@ -196,4 +206,91 @@ func (a *App) SaveRecapImage(dataURL string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// ---- Focus sessions ----
+
+func (a *App) StartFocus(taskID int64, plannedSeconds int) (model.FocusSession, error) {
+	return a.store.StartFocus(taskID, plannedSeconds)
+}
+
+func (a *App) FinishFocus(sessionID int64, elapsedSeconds int, completed bool) (model.FocusSession, error) {
+	return a.store.FinishFocus(sessionID, elapsedSeconds, completed)
+}
+
+func (a *App) GetActiveFocus() (*model.FocusSession, error) { return a.store.GetActiveFocus() }
+
+func (a *App) GetFocusStats() (model.FocusStats, error) { return a.store.GetFocusStats() }
+
+// ExportData writes Markdown, CSV or JSON to a user-chosen file.
+func (a *App) ExportData(format string, projectID int64) (string, error) {
+	now := time.Now()
+	projects, err := a.store.ListProjects()
+	if err != nil {
+		return "", err
+	}
+	tasks, err := a.store.ListTasks(projectID)
+	if err != nil {
+		return "", err
+	}
+	projectName := "全部任务"
+	selectedProjects := projects
+	if projectID > 0 {
+		selectedProjects = nil
+		for _, p := range projects {
+			if p.ID == projectID {
+				projectName = p.Name
+				selectedProjects = append(selectedProjects, p)
+				break
+			}
+		}
+	} else {
+		active := make([]model.Project, 0, len(projects))
+		for _, p := range projects {
+			if !p.Archived {
+				active = append(active, p)
+			}
+		}
+		projects = active
+		selectedProjects = active
+	}
+	var data []byte
+	var ext, filterLabel, defaultName string
+	switch format {
+	case "md":
+		text := exporter.Markdown(projectNameForExport(projectName, projectID), tasks, now)
+		data = []byte(text)
+		ext, filterLabel = ".md", "Markdown"
+	case "csv":
+		data, err = exporter.CSV(projects, tasks)
+		ext, filterLabel = ".csv", "CSV 表格"
+	case "json":
+		data, err = exporter.JSON(selectedProjects, tasks, now)
+		ext, filterLabel = ".json", "JSON 数据"
+	default:
+		return "", errors.New("不支持的导出格式")
+	}
+	if err != nil {
+		return "", err
+	}
+	defaultName = fmt.Sprintf("任务看板-%s-%s%s", projectName, now.Format("20060102"), ext)
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "导出任务数据",
+		DefaultFilename: defaultName,
+		Filters:         []runtime.FileFilter{{DisplayName: filterLabel, Pattern: "*" + ext}},
+	})
+	if err != nil || path == "" {
+		return path, err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func projectNameForExport(name string, projectID int64) string {
+	if projectID > 0 {
+		return name
+	}
+	return ""
 }

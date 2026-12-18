@@ -181,7 +181,8 @@ func (s *Store) ApplyImport(files []model.ImportFile, opts []model.FileOptions, 
 				if err != nil {
 					return result, err
 				}
-				if item.Status == model.StatusDone && ex.Status != model.StatusDone {
+				becameDone := item.Status == model.StatusDone && ex.Status != model.StatusDone
+				if becameDone {
 					applyStatus(&ex, model.StatusDone, now)
 				}
 				var nextSort int64
@@ -218,6 +219,13 @@ func (s *Store) ApplyImport(files []model.ImportFile, opts []model.FileOptions, 
 				}
 				fr.Update++
 				result.TouchedTaskIDs = append(result.TouchedTaskIDs, ex.ID)
+				if becameDone && ex.Recurrence != "" {
+					if next, err := generateNextRecurring(ctx, tx, ex, now); err != nil {
+						return result, err
+					} else if next.ID != 0 {
+						result.TouchedTaskIDs = append(result.TouchedTaskIDs, next.ID)
+					}
+				}
 				s.invalidateUndoLocked(ex.ID)
 			}
 		}
